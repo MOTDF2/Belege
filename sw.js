@@ -1,6 +1,6 @@
 /* Service Worker: index.html/manifest network-first, Icons cache-first.
    Bei JEDER Auslieferung CACHE_NAME hochzählen. */
-const CACHE_NAME = 'belege-v1';
+const CACHE_NAME = 'belege-v2';
 const CORE = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
