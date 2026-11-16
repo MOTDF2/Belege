@@ -1,0 +1,1203 @@
+<!DOCTYPE html>
+<html lang="de-CH">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Belege">
+<meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1A222B" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="icon" href="icon-192.png">
+<title>Belege</title>
+<style>
+:root{
+  color-scheme: light dark;
+  --bg:#EDF0F2; --surface:#FFFFFF; --ink:#18212B; --muted:#5D6B78; --line:#D5DBE0;
+  --accent:#1D5C86; --accent-ink:#FFFFFF; --accent-soft:#DCE8F1;
+  --ok:#2D7A4B; --soon:#A86200; --exp:#9B3434;
+  --ok-bg:#E3F1E8; --soon-bg:#FBEBD3; --exp-bg:#F5E1E1;
+  --font:'Aptos','Segoe UI',system-ui,-apple-system,sans-serif;
+  --hh:56px; --fh:64px;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#0F151B; --surface:#1A222B; --ink:#E7ECF0; --muted:#9AA8B4; --line:#2C3743;
+    --accent:#6BB0DD; --accent-ink:#0B1620; --accent-soft:#1E3344;
+    --ok:#5CC48A; --soon:#E8A53A; --exp:#E58080;
+    --ok-bg:#15301F; --soon-bg:#3A2A10; --exp-bg:#3A1A1A;
+  }
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;background:var(--bg)}
+body{
+  margin:0; background:var(--bg); color:var(--ink);
+  font:16px/1.45 var(--font);
+  padding-top:var(--hh); padding-bottom:var(--fh);
+  -webkit-tap-highlight-color:transparent;
+}
+body.locked{overflow:hidden}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+input,select,textarea{font-size:16px}
+[hidden]{display:none !important}
+.num{font-variant-numeric:tabular-nums}
+
+/* ---------- Kopf & Fuss (fixiert, Höhe per JS gemessen) ---------- */
+#appHeader{
+  position:fixed; top:0; left:0; right:0; z-index:20;
+  background:var(--surface); border-bottom:1px solid var(--line);
+  padding:env(safe-area-inset-top) calc(16px + env(safe-area-inset-right)) 0 calc(16px + env(safe-area-inset-left));
+}
+.hrow{display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:54px}
+#viewTitle{font-size:22px; font-weight:700; margin:0; letter-spacing:-.01em}
+.btn-add{
+  border:0; border-radius:999px; background:var(--accent); color:var(--accent-ink);
+  font-weight:600; padding:9px 16px; min-height:40px;
+}
+#appFooter{
+  position:fixed; bottom:0; left:0; right:0; z-index:20;
+  background:var(--surface); border-top:1px solid var(--line);
+  display:grid; grid-template-columns:repeat(4,1fr);
+  padding:4px env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+body.kbd #appFooter{display:none}
+.tab{
+  border:0; background:none; padding:8px 2px 6px; min-height:56px;
+  display:flex; flex-direction:column; align-items:center; gap:3px;
+  font-size:12px; color:var(--muted);
+}
+.tab .tn{
+  font-size:18px; font-weight:700; line-height:1.1; color:var(--ink);
+  font-variant-numeric:tabular-nums;
+}
+.tab .tn.hot{color:var(--soon)}
+.tab[aria-current="page"]{color:var(--accent)}
+.tab[aria-current="page"] .tn{color:var(--accent)}
+.tab .ico{width:22px; height:22px; display:block}
+
+/* ---------- Liste ---------- */
+.toolbar{
+  position:sticky; top:var(--hh); z-index:10; background:var(--bg);
+  padding:10px calc(16px + env(safe-area-inset-right)) 8px calc(16px + env(safe-area-inset-left));
+}
+#search{
+  width:100%; border:1px solid var(--line); background:var(--surface);
+  border-radius:10px; padding:10px 12px; min-height:44px; -webkit-appearance:none; appearance:none;
+}
+.trow{display:flex; gap:8px; margin-top:8px}
+.trow select{
+  flex:1; min-width:0; border:1px solid var(--line); background:var(--surface);
+  border-radius:10px; padding:8px 10px; min-height:40px;
+}
+.wrap{padding:0 calc(16px + env(safe-area-inset-right)) 24px calc(16px + env(safe-area-inset-left))}
+.banner{
+  display:flex; gap:12px; align-items:center; justify-content:space-between;
+  padding:12px 14px; border-radius:12px; margin:4px 0 10px;
+  background:var(--soon-bg); color:var(--ink); border:1px solid transparent;
+}
+.banner.info{background:var(--accent-soft)}
+.banner p{margin:0; font-size:15px}
+.banner button{
+  flex:none; border:0; background:var(--surface); color:var(--ink);
+  border-radius:8px; padding:8px 12px; font-weight:600; font-size:14px;
+}
+#summary{color:var(--muted); font-size:14px; margin:6px 2px 8px}
+#list{list-style:none; margin:0; padding:0; background:var(--surface); border-radius:14px; overflow:hidden; border:1px solid var(--line)}
+#list:empty{display:none}
+#list li + li{border-top:1px solid var(--line)}
+.row{
+  width:100%; border:0; background:none; text-align:left;
+  display:grid; grid-template-columns:52px 1fr auto; gap:4px 12px; align-items:center;
+  padding:12px 14px 10px;
+}
+.thumb{
+  grid-row:1 / span 2; width:52px; height:52px; border-radius:8px; overflow:hidden;
+  background:var(--accent-soft); display:flex; align-items:center; justify-content:center;
+}
+.thumb img{width:100%; height:100%; object-fit:cover; display:block}
+.thumb .ph{font-weight:700; font-size:20px; color:var(--accent)}
+.main{min-width:0; display:flex; flex-direction:column}
+.nm{font-weight:600; font-size:17px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.sub{font-size:14px; color:var(--muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.rt{display:flex; flex-direction:column; align-items:flex-end; text-align:right}
+.rest{font-weight:600; font-size:15px; font-variant-numeric:tabular-nums}
+.end{font-size:13px; color:var(--muted); font-variant-numeric:tabular-nums}
+.bar{grid-column:2 / span 2; height:4px; border-radius:2px; background:var(--line); overflow:hidden; display:block}
+.bar i{display:block; height:100%; border-radius:2px}
+.st-gueltig .rest{color:var(--ok)}   .st-gueltig .bar i{background:var(--ok)}
+.st-bald .rest{color:var(--soon)}    .st-bald .bar i{background:var(--soon)}
+.st-abgelaufen .rest{color:var(--exp)}
+.st-abgelaufen .nm{color:var(--muted)}
+#empty{text-align:center; color:var(--muted); padding:48px 16px; font-size:15px}
+
+/* ---------- Mehr ---------- */
+.panel{background:var(--surface); border:1px solid var(--line); border-radius:14px; padding:14px; margin:14px 0}
+.panel h2{font-size:17px; margin:0 0 6px}
+.panel p.hint{font-size:14px; color:var(--muted); margin:6px 0 10px}
+.field{display:flex; flex-direction:column; gap:4px; margin:10px 0}
+.field > span{font-size:14px; color:var(--muted)}
+.field input,.field select,.field textarea{
+  width:100%; border:1px solid var(--line); background:var(--bg);
+  border-radius:10px; padding:10px 12px; min-height:44px;
+}
+.field textarea{min-height:88px; resize:vertical}
+.field input[type="date"]{-webkit-appearance:none; appearance:none; display:block; min-width:0}
+.inline{display:flex; gap:10px; align-items:center; margin:10px 0}
+.inline input[type="checkbox"]{width:22px; height:22px; accent-color:var(--accent)}
+.btn{
+  display:block; width:100%; border:1px solid var(--line); background:var(--bg);
+  border-radius:10px; padding:12px; min-height:46px; font-weight:600; margin:8px 0; text-align:center;
+}
+.btn.primary{background:var(--accent); color:var(--accent-ink); border-color:var(--accent)}
+.btn.danger{color:var(--exp)}
+.ver{text-align:center; color:var(--muted); font-size:13px; margin:18px 0}
+
+/* ---------- Sheets (Formular, Detail) ---------- */
+.sheet{
+  position:fixed; top:0; left:0; right:0; bottom:0; z-index:50;
+  background:var(--bg); overflow-y:auto; -webkit-overflow-scrolling:touch; overscroll-behavior:contain;
+}
+.sheet-head{
+  position:sticky; top:0; z-index:2; background:var(--surface); border-bottom:1px solid var(--line);
+  padding:env(safe-area-inset-top) calc(8px + env(safe-area-inset-right)) 0 calc(8px + env(safe-area-inset-left));
+}
+.sheet-head .hrow{min-height:52px}
+.sheet-head h2{font-size:17px; margin:0; text-align:center; flex:1}
+.link{border:0; background:none; color:var(--accent); font-size:17px; padding:10px 8px; min-width:84px}
+.link.r{text-align:right; font-weight:600}
+.link.l{text-align:left}
+.sheet-body{padding:12px calc(16px + env(safe-area-inset-right)) calc(32px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left))}
+.quick{display:flex; gap:8px; margin-top:6px}
+.quick button{
+  flex:1; border:1px solid var(--line); background:var(--surface); border-radius:8px;
+  padding:8px 0; min-height:40px; font-size:15px;
+}
+.quick button.on{background:var(--accent); color:var(--accent-ink); border-color:var(--accent)}
+.err{background:var(--exp-bg); color:var(--exp); border-radius:10px; padding:10px 12px; font-size:15px; margin:8px 0}
+.photos{display:grid; grid-template-columns:repeat(auto-fill,minmax(92px,1fr)); gap:8px; margin-top:6px}
+.pt,.padd{position:relative; aspect-ratio:1/1; border-radius:10px; overflow:hidden}
+.pt img{width:100%; height:100%; object-fit:cover; display:block; background:var(--line)}
+.pdel{
+  position:absolute; top:4px; right:4px; width:30px; height:30px; border-radius:50%;
+  border:0; background:rgba(0,0,0,.6); color:#fff; font-size:18px; line-height:30px; padding:0;
+}
+.padd{
+  border:1.5px dashed var(--muted); display:flex; flex-direction:column; align-items:center; justify-content:center;
+  color:var(--muted); font-size:14px; background:var(--surface);
+}
+.padd span{font-size:28px; line-height:1}
+.vh{position:absolute; width:1px; height:1px; opacity:0; overflow:hidden; pointer-events:none}
+
+/* Detail */
+.hero{
+  position:relative; background:var(--surface); border:1px solid var(--line); border-bottom:0;
+  border-radius:14px 14px 0 0; padding:18px 18px 22px; margin-top:4px;
+}
+.hero::after{
+  content:""; position:absolute; left:-1px; right:-1px; bottom:-8px; height:8px;
+  background:
+    linear-gradient(135deg, var(--surface) 50%, transparent 50%) 0 0 / 16px 8px repeat-x,
+    linear-gradient(225deg, var(--surface) 50%, transparent 50%) 0 0 / 16px 8px repeat-x;
+}
+.hero .big{font-size:56px; font-weight:700; line-height:1; letter-spacing:-.02em; font-variant-numeric:tabular-nums}
+.hero .unit{font-size:16px; font-weight:600; margin-top:4px}
+.hero .hsub{font-size:15px; color:var(--muted); margin-top:8px}
+.hero .bar{margin-top:14px; height:6px}
+.hero.st-gueltig .big,.hero.st-gueltig .unit{color:var(--ok)}
+.hero.st-bald .big,.hero.st-bald .unit{color:var(--soon)}
+.hero.st-abgelaufen .big,.hero.st-abgelaufen .unit{color:var(--exp)}
+.dname{font-size:22px; margin:26px 2px 8px; line-height:1.25}
+.facts{margin:0; background:var(--surface); border:1px solid var(--line); border-radius:14px; overflow:hidden}
+.facts div{display:flex; justify-content:space-between; gap:16px; padding:11px 14px}
+.facts div + div{border-top:1px solid var(--line)}
+.facts dt{color:var(--muted)}
+.facts dd{margin:0; text-align:right; font-variant-numeric:tabular-nums; overflow-wrap:anywhere}
+.notes{background:var(--surface); border:1px solid var(--line); border-radius:14px; padding:12px 14px; margin-top:10px; white-space:pre-wrap; overflow-wrap:anywhere}
+.dh{font-size:15px; color:var(--muted); margin:18px 2px 6px; font-weight:600}
+.dphotos{display:grid; grid-template-columns:repeat(auto-fill,minmax(100px,1fr)); gap:8px}
+.dp{border:0; padding:0; aspect-ratio:1/1; border-radius:10px; overflow:hidden; background:var(--line)}
+.dp img{width:100%; height:100%; object-fit:cover; display:block}
+.nofoto{color:var(--muted); font-size:15px}
+.dactions{display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:18px}
+.dactions .btn{margin:0}
+
+/* Vollbild-Foto */
+#viewer{
+  position:fixed; top:0; left:0; right:0; bottom:0; z-index:70; background:#000;
+  overflow:auto; -webkit-overflow-scrolling:touch;
+}
+#viewer .vwrap{min-height:100%; display:flex; align-items:center; justify-content:center}
+#viewerImg{max-width:100%; max-height:100vh; display:block}
+#viewer.zoom .vwrap{display:block}
+#viewer.zoom #viewerImg{max-width:none; max-height:none; width:220%}
+#btnViewerClose{
+  position:fixed; z-index:71; top:calc(10px + env(safe-area-inset-top)); right:calc(12px + env(safe-area-inset-right));
+  border:0; border-radius:999px; background:rgba(255,255,255,.9); color:#000; font-weight:600; padding:8px 14px;
+}
+.vhint{
+  position:fixed; z-index:71; left:0; right:0; bottom:calc(14px + env(safe-area-inset-bottom));
+  text-align:center; color:#ddd; font-size:13px; pointer-events:none;
+}
+
+/* Dialoge */
+.dlg{
+  position:fixed; top:0; left:0; right:0; bottom:0; z-index:80; background:rgba(0,0,0,.45);
+  display:flex; align-items:center; justify-content:center; padding:24px;
+}
+.dlg-box{background:var(--surface); border-radius:16px; padding:18px; width:100%; max-width:420px; max-height:80vh; overflow:auto}
+.dlg-box h3{margin:0 0 8px; font-size:18px}
+.dlg-box ul{margin:8px 0; padding-left:18px}
+.dlg-box li{margin:4px 0}
+.dlg-box .btn{margin:8px 0 0}
+#busy{z-index:90}
+#busy .dlg-box{text-align:center; max-width:280px}
+#toast{
+  position:fixed; z-index:95; left:50%; transform:translateX(-50%);
+  bottom:calc(var(--fh) + 16px); background:var(--ink); color:var(--bg);
+  padding:10px 16px; border-radius:10px; font-size:15px; max-width:90vw; text-align:center;
+  opacity:0; transition:opacity .2s; pointer-events:none;
+}
+#toast.show{opacity:1}
+
+/* Druck / PDF */
+#printArea{display:none}
+@media print{
+  @page{size:A4; margin:14mm}
+  html,body{background:#fff !important; color:#000 !important; padding:0 !important}
+  body > *:not(#printArea){display:none !important}
+  #printArea{display:block; font:10.5pt/1.4 var(--font); color:#000}
+  #printArea h1{font-size:16pt; margin:0 0 2mm}
+  .p-meta{margin:0 0 5mm; color:#444}
+  .p-tab{width:100%; border-collapse:collapse; font-size:9.5pt}
+  .p-tab th,.p-tab td{border-bottom:0.3mm solid #bbb; padding:1.5mm 2mm; text-align:left; vertical-align:top}
+  .p-tab th{border-bottom:0.5mm solid #000}
+  .p-tab td.r,.p-tab th.r{text-align:right}
+  .p-item{margin-top:8mm}
+  .p-item h2{font-size:12pt; margin:0 0 1mm; break-after:avoid; page-break-after:avoid}
+  .p-item p{margin:0 0 3mm; white-space:pre-wrap}
+  .p-photos img{max-width:85mm; max-height:120mm; margin:0 3mm 3mm 0; border:0.3mm solid #ccc; break-inside:avoid; page-break-inside:avoid; vertical-align:top}
+}
+</style>
+</head>
+<body>
+
+<header id="appHeader">
+  <div class="hrow">
+    <h1 id="viewTitle">Mit Garantie</h1>
+    <button id="btnAdd" class="btn-add" type="button">+ Beleg</button>
+  </div>
+</header>
+
+<main id="main">
+  <section id="viewList">
+    <div class="toolbar">
+      <input id="search" type="search" placeholder="Suchen: Name, Händler, Seriennummer …" autocomplete="off" enterkeyhint="search">
+      <div class="trow">
+        <select id="sortSel" aria-label="Sortierung">
+          <option value="ende_asc">Garantieende ↑</option>
+          <option value="ende_desc">Garantieende ↓</option>
+          <option value="kauf_desc">Neueste Käufe</option>
+          <option value="name">Name A–Z</option>
+          <option value="preis">Teuerste zuerst</option>
+        </select>
+        <select id="catFilter" aria-label="Kategorie">
+          <option value="">Alle Kategorien</option>
+        </select>
+      </div>
+    </div>
+    <div class="wrap">
+      <div id="notice"></div>
+      <div id="summary"></div>
+      <ul id="list"></ul>
+      <div id="empty" hidden></div>
+    </div>
+  </section>
+
+  <section id="viewMore" hidden>
+    <div class="wrap">
+      <div class="panel">
+        <h2>Hinweis auf Garantieende</h2>
+        <p class="hint">Beim Öffnen der App erscheint einmal pro Tag ein Hinweis, wenn eine Garantie innerhalb dieser Frist abläuft oder seit dem letzten Öffnen abgelaufen ist.</p>
+        <label class="field"><span>Vorlaufzeit in Tagen</span>
+          <input id="setVorlauf" type="number" inputmode="numeric" min="0" max="365" step="1">
+        </label>
+      </div>
+
+      <div class="panel">
+        <h2>Export</h2>
+        <label class="field"><span>Auswahl</span>
+          <select id="exScope">
+            <option value="alle">Alle Belege</option>
+            <option value="gueltig">Mit Garantie</option>
+            <option value="bald">Läuft bald ab</option>
+            <option value="abgelaufen">Abgelaufen</option>
+          </select>
+        </label>
+        <label class="inline"><input id="exPhotos" type="checkbox" checked><span>Fotos ins PDF übernehmen</span></label>
+        <button id="btnPdf" class="btn primary" type="button">PDF erstellen</button>
+        <button id="btnCsv" class="btn" type="button">CSV für Excel erstellen</button>
+        <p class="hint">PDF: Im Druckdialog über «Teilen» als PDF in Dateien sichern oder versenden. CSV enthält die Liste ohne Fotos. Einzelne Belege lassen sich in der Detailansicht teilen.</p>
+      </div>
+
+      <div class="panel">
+        <h2>Datensicherung</h2>
+        <p class="hint" id="lastBackupInfo"></p>
+        <button id="btnBackup" class="btn primary" type="button">Backup erstellen (inkl. Fotos)</button>
+        <button id="btnImport" class="btn" type="button">Backup laden</button>
+        <input id="fileImport" class="vh" type="file" accept="application/json,.json">
+        <label class="field"><span>Backup-Erinnerung nach Tagen</span>
+          <input id="setBackupTage" type="number" inputmode="numeric" min="7" max="365" step="1">
+        </label>
+        <p class="hint">Die Daten liegen nur auf diesem Gerät. Safari und die Homescreen-App haben getrennte Speicher: Backup und Wiederherstellung immer in der Homescreen-App ausführen.</p>
+      </div>
+
+      <div class="panel">
+        <h2>Speicher</h2>
+        <p class="hint" id="storageInfo">Wird ermittelt …</p>
+      </div>
+      <p class="ver" id="appVersion"></p>
+    </div>
+  </section>
+</main>
+
+<nav id="appFooter" aria-label="Ansichten">
+  <button class="tab" type="button" data-view="gueltig"><span class="tn" id="cntGueltig">0</span>Mit Garantie</button>
+  <button class="tab" type="button" data-view="bald"><span class="tn" id="cntBald">0</span>Läuft bald ab</button>
+  <button class="tab" type="button" data-view="abgelaufen"><span class="tn" id="cntAbgelaufen">0</span>Abgelaufen</button>
+  <button class="tab" type="button" data-view="mehr">
+    <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 19h16"/></svg>Export
+  </button>
+</nav>
+
+<!-- Formular -->
+<div id="sheetForm" class="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="formTitle">
+  <div class="sheet-head">
+    <div class="hrow">
+      <button id="btnCancel" class="link l" type="button">Abbrechen</button>
+      <h2 id="formTitle">Neuer Beleg</h2>
+      <button id="btnSave" class="link r" type="button">Sichern</button>
+    </div>
+  </div>
+  <div class="sheet-body">
+    <div id="formError" class="err" hidden></div>
+    <label class="field"><span>Bezeichnung *</span>
+      <input id="fName" type="text" autocomplete="off" placeholder="z. B. Waschmaschine V-ZUG">
+    </label>
+    <div class="field"><span>Fotos (Kassenbon, Garantieschein, Typenschild)</span>
+      <div id="photoGrid" class="photos"></div>
+      <input id="fPhotoInput" class="vh" type="file" accept="image/*" multiple>
+    </div>
+    <label class="field"><span>Kaufdatum *</span>
+      <input id="fKauf" type="date">
+    </label>
+    <div class="field"><span>Garantiedauer ab Kaufdatum</span>
+      <div class="quick" id="quickYears">
+        <button type="button" data-years="1">1 Jahr</button>
+        <button type="button" data-years="2">2 Jahre</button>
+        <button type="button" data-years="3">3 Jahre</button>
+        <button type="button" data-years="5">5 Jahre</button>
+      </div>
+    </div>
+    <label class="field"><span>Garantieende *</span>
+      <input id="fEnde" type="date">
+    </label>
+    <label class="field"><span>Händler</span>
+      <input id="fHaendler" type="text" autocomplete="off" list="haendlerList">
+      <datalist id="haendlerList"></datalist>
+    </label>
+    <label class="field"><span>Preis in CHF</span>
+      <input id="fPreis" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00">
+    </label>
+    <label class="field"><span>Kategorie</span>
+      <input id="fKategorie" type="text" autocomplete="off" list="catList">
+      <datalist id="catList"></datalist>
+    </label>
+    <label class="field"><span>Seriennummer</span>
+      <input id="fSerien" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false">
+    </label>
+    <label class="field"><span>Notizen</span>
+      <textarea id="fNotizen" rows="3"></textarea>
+    </label>
+  </div>
+</div>
+
+<!-- Detail -->
+<div id="sheetDetail" class="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="dTitle">
+  <div class="sheet-head">
+    <div class="hrow">
+      <button id="btnDetailClose" class="link l" type="button">Zurück</button>
+      <h2 id="dTitle">Beleg</h2>
+      <button id="btnEdit" class="link r" type="button">Bearbeiten</button>
+    </div>
+  </div>
+  <div class="sheet-body">
+    <div id="dBody"></div>
+    <div class="dactions">
+      <button id="btnShare" class="btn primary" type="button">Teilen</button>
+      <button id="btnDelete" class="btn danger" type="button">Löschen</button>
+    </div>
+  </div>
+</div>
+
+<!-- Vollbild-Foto -->
+<div id="viewer" hidden>
+  <button id="btnViewerClose" type="button">Schliessen</button>
+  <div class="vwrap"><img id="viewerImg" alt="Beleg-Foto"></div>
+  <div class="vhint">Tippen zum Vergrössern</div>
+</div>
+
+<!-- Hinweis beim Start -->
+<div id="noticeDlg" class="dlg" hidden role="dialog" aria-modal="true">
+  <div class="dlg-box">
+    <h3>Garantie-Hinweis</h3>
+    <div id="noticeBody"></div>
+    <button id="btnNoticeShow" class="btn primary" type="button">Belege anzeigen</button>
+    <button id="btnNoticeOk" class="btn" type="button">Schliessen</button>
+  </div>
+</div>
+
+<!-- Datei bereit (Fallback, wenn Teilen eine neue Bestätigung braucht) -->
+<div id="readyDlg" class="dlg" hidden role="dialog" aria-modal="true">
+  <div class="dlg-box">
+    <h3 id="readyTitle">Bereit</h3>
+    <p id="readyText"></p>
+    <button id="btnReadyGo" class="btn primary" type="button">Weiter</button>
+    <button id="btnReadyClose" class="btn" type="button">Abbrechen</button>
+  </div>
+</div>
+
+<div id="busy" class="dlg" hidden><div class="dlg-box"><p id="busyText">Bitte warten …</p></div></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="printArea"></div>
+
+<script>
+'use strict';
+const APP_VERSION = '1.0.0';
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const CHF = new Intl.NumberFormat('de-CH', {style:'currency', currency:'CHF'});
+const KAT_VORSCHLAEGE = ['Elektronik','Computer & Handy','Haushalt','Küche','Werkzeug','Garten','Möbel','Sport & Freizeit','Kleidung','Fahrzeug','Sonstiges'];
+const uid = () => (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2);
+
+/* ================= Speicher (IndexedDB) ================= */
+const DB_NAME = 'belege-db', DB_VER = 1;
+let dbPromise = null;
+function openDB(){
+  if (!dbPromise) dbPromise = new Promise((res, rej) => {
+    const r = indexedDB.open(DB_NAME, DB_VER);
+    r.onupgradeneeded = () => {
+      const d = r.result;
+      if (!d.objectStoreNames.contains('kv')) d.createObjectStore('kv');
+      if (!d.objectStoreNames.contains('fotos')) d.createObjectStore('fotos', {keyPath:'id'});
+    };
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+  return dbPromise;
+}
+function tx(store, mode, fn){
+  return openDB().then(d => new Promise((res, rej) => {
+    const t = d.transaction(store, mode);
+    const s = t.objectStore(store);
+    let out;
+    const req = fn(s);
+    if (req) req.onsuccess = () => { out = req.result; };
+    t.oncomplete = () => res(out);
+    t.onerror = () => rej(t.error);
+    t.onabort = () => rej(t.error || new Error('Transaktion abgebrochen'));
+  }));
+}
+const Storage = {
+  get: k => tx('kv', 'readonly', s => s.get(k)),
+  set: (k, v) => tx('kv', 'readwrite', s => s.put(v, k))
+};
+const Fotos = {
+  get: id => tx('fotos', 'readonly', s => s.get(id)),
+  put: rec => tx('fotos', 'readwrite', s => s.put(rec)),
+  del: id => tx('fotos', 'readwrite', s => s.delete(id)),
+  all: () => tx('fotos', 'readonly', s => s.getAll())
+};
+
+/* ================= Zustand ================= */
+let belege = [];
+let settings = {vorlauf:30, backupTage:30};
+let meta = {lastBackup:null, lastOpen:null, lastNotice:null};
+let view = 'gueltig';
+const sortBy = {gueltig:'ende_asc', bald:'ende_asc', abgelaufen:'ende_desc'};
+let query = '', catF = '';
+const thumbURL = new Map();
+let form = null;
+let cur = null, detailURLs = [], detailFiles = [];
+let printURLs = [];
+let readyAction = null;
+
+/* ================= Datum ================= */
+function today(){ const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
+function parseD(s){ if (!s) return null; const p = s.split('-').map(Number); return new Date(p[0], p[1]-1, p[2]); }
+function isoD(dt){ return dt.getFullYear() + '-' + String(dt.getMonth()+1).padStart(2,'0') + '-' + String(dt.getDate()).padStart(2,'0'); }
+function fmtD(s){ const d = parseD(s); return d ? String(d.getDate()).padStart(2,'0') + '.' + String(d.getMonth()+1).padStart(2,'0') + '.' + d.getFullYear() : '–'; }
+function addYears(s, n){ const d = parseD(s); const m = d.getMonth(); d.setFullYear(d.getFullYear() + n); if (d.getMonth() !== m) d.setDate(0); return isoD(d); }
+function diffDays(a, b){ return Math.round((b - a) / 86400000); }
+function daysLeft(b){ return diffDays(today(), parseD(b.ende)); }
+function status(b){ const r = daysLeft(b); if (r < 0) return 'abgelaufen'; if (r <= settings.vorlauf) return 'bald'; return 'gueltig'; }
+const STATUS_TXT = {gueltig:'gültig', bald:'läuft bald ab', abgelaufen:'abgelaufen'};
+function span(days){
+  const mo = Math.round(days / 30.44);
+  if (mo < 24) return mo + ' Mt.';
+  const y = Math.floor(mo / 12), m = mo % 12;
+  return y + ' J.' + (m ? ' ' + m + ' Mt.' : '');
+}
+function restText(b){
+  const r = daysLeft(b);
+  if (r < 0){ const a = -r; return a === 1 ? 'seit gestern abgelaufen' : a <= 60 ? 'seit ' + a + ' Tagen abgelaufen' : 'seit ' + span(a) + ' abgelaufen'; }
+  if (r === 0) return 'läuft heute ab';
+  if (r === 1) return 'noch 1 Tag';
+  if (r <= 60) return 'noch ' + r + ' Tage';
+  return 'noch ' + span(r);
+}
+function remainFrac(b){
+  const k = parseD(b.kauf), e = parseD(b.ende), t = today();
+  const tot = e - k; if (tot <= 0) return t <= e ? 1 : 0;
+  return Math.max(0, Math.min(1, (e - t) / tot));
+}
+function matchYears(kauf, ende){
+  if (!kauf || !ende) return null;
+  for (const n of [1,2,3,5]) if (addYears(kauf, n) === ende) return n;
+  return null;
+}
+function dauerText(b){
+  const n = matchYears(b.kauf, b.ende);
+  if (n) return n + (n === 1 ? ' Jahr' : ' Jahre');
+  const d = diffDays(parseD(b.kauf), parseD(b.ende));
+  return d <= 60 ? d + ' Tage' : span(d);
+}
+
+/* ================= Hilfen ================= */
+let toastTimer = null;
+function toast(msg){ const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2600); }
+function busy(on, txt){ if (txt) $('busyText').textContent = txt; $('busy').hidden = !on; }
+function measure(){
+  const r = document.documentElement.style;
+  r.setProperty('--hh', $('appHeader').offsetHeight + 'px');
+  r.setProperty('--fh', $('appFooter').offsetHeight + 'px');
+}
+function openSheet(id){ const s = $(id); s.hidden = false; s.scrollTop = 0; document.body.classList.add('locked'); }
+function closeSheet(id){ $(id).hidden = true; if (!document.querySelector('.sheet:not([hidden])')) document.body.classList.remove('locked'); }
+function blobToBuf(blob){
+  if (blob.arrayBuffer) return blob.arrayBuffer();
+  return new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = () => rej(fr.error); fr.readAsArrayBuffer(blob); });
+}
+function bufToB64(buf){
+  const u = new Uint8Array(buf); let s = '';
+  for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+function b64ToBuf(b64){
+  const s = atob(b64); const u = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
+  return u.buffer;
+}
+function fileSafe(s){ return String(s || 'beleg').replace(/[^\wäöüÄÖÜ\- ]+/g, '').trim().replace(/\s+/g, '-').slice(0, 40) || 'beleg'; }
+function dropThumb(id){ const u = thumbURL.get(id); if (u){ URL.revokeObjectURL(u); thumbURL.delete(id); } }
+async function saveMeta(){ try { await Storage.set('meta', meta); } catch(e){} }
+
+/* ================= Bilder ================= */
+function loadImg(src){
+  return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Bild konnte nicht gelesen werden.')); i.src = src; });
+}
+function drawScaled(img, max, q){
+  const w0 = img.naturalWidth, h0 = img.naturalHeight;
+  const s = Math.min(1, max / Math.max(w0, h0));
+  const w = Math.max(1, Math.round(w0 * s)), h = Math.max(1, Math.round(h0 * s));
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); x.drawImage(img, 0, 0, w, h);
+  return new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('Bild konnte nicht komprimiert werden.')), 'image/jpeg', q));
+}
+async function processImage(file){
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await loadImg(url);
+    const big = await drawScaled(img, 1600, 0.82);
+    const th = await drawScaled(img, 240, 0.72);
+    return {big, th};
+  } finally { URL.revokeObjectURL(url); }
+}
+async function fillThumbs(root){
+  for (const img of root.querySelectorAll('img[data-foto]')){
+    const id = img.dataset.foto;
+    let u = thumbURL.get(id);
+    if (!u){
+      try {
+        const r = await Fotos.get(id);
+        if (!r) continue;
+        u = URL.createObjectURL(new Blob([r.thumb], {type:'image/jpeg'}));
+        thumbURL.set(id, u);
+      } catch(e){ continue; }
+    }
+    img.src = u;
+  }
+}
+
+/* ================= Ansichten ================= */
+const TITEL = {gueltig:'Mit Garantie', bald:'Läuft bald ab', abgelaufen:'Abgelaufen', mehr:'Export & Einstellungen'};
+function listFor(v){
+  return belege.filter(b => {
+    const r = daysLeft(b);
+    if (v === 'abgelaufen') return r < 0;
+    if (v === 'bald') return r >= 0 && r <= settings.vorlauf;
+    if (v === 'gueltig') return r >= 0;
+    return true;
+  });
+}
+const CMP = {
+  ende_asc: (a, b) => a.ende.localeCompare(b.ende) || a.name.localeCompare(b.name, 'de-CH'),
+  ende_desc: (a, b) => b.ende.localeCompare(a.ende) || a.name.localeCompare(b.name, 'de-CH'),
+  kauf_desc: (a, b) => b.kauf.localeCompare(a.kauf),
+  name: (a, b) => a.name.localeCompare(b.name, 'de-CH'),
+  preis: (a, b) => (b.preis == null ? -1 : b.preis) - (a.preis == null ? -1 : a.preis)
+};
+function applyFilter(arr){
+  const q = query.trim().toLowerCase();
+  let out = arr;
+  if (catF) out = out.filter(b => (b.kategorie || '') === catF);
+  if (q) out = out.filter(b => [b.name, b.haendler, b.kategorie, b.serien, b.notizen].some(x => (x || '').toLowerCase().includes(q)));
+  return out.slice().sort(CMP[sortBy[view]] || CMP.ende_asc);
+}
+function distinct(field){
+  return [...new Set(belege.map(b => (b[field] || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'de-CH'));
+}
+
+function render(){
+  const nG = listFor('gueltig').length, nB = listFor('bald').length, nA = listFor('abgelaufen').length;
+  $('cntGueltig').textContent = nG;
+  $('cntBald').textContent = nB;
+  $('cntBald').classList.toggle('hot', nB > 0);
+  $('cntAbgelaufen').textContent = nA;
+  document.querySelectorAll('#appFooter [data-view]').forEach(t => {
+    if (t.dataset.view === view) t.setAttribute('aria-current', 'page'); else t.removeAttribute('aria-current');
+  });
+  $('viewTitle').textContent = TITEL[view];
+  const isList = view !== 'mehr';
+  $('viewList').hidden = !isList;
+  $('viewMore').hidden = isList;
+  if (isList) renderList(); else renderMore();
+  measure();
+}
+
+function rowHTML(b){
+  const st = status(b);
+  const f = b.fotos && b.fotos[0];
+  const sub = [b.haendler, b.kategorie].filter(Boolean).map(esc).join(', ');
+  return '<li><button type="button" class="row st-' + st + '" data-id="' + esc(b.id) + '">' +
+    '<span class="thumb">' + (f ? '<img data-foto="' + esc(f) + '" alt="">' : '<span class="ph">' + esc((b.name || '?').charAt(0).toUpperCase()) + '</span>') + '</span>' +
+    '<span class="main"><span class="nm">' + esc(b.name) + '</span>' + (sub ? '<span class="sub">' + sub + '</span>' : '') + '</span>' +
+    '<span class="rt"><span class="rest">' + esc(restText(b)) + '</span><span class="end">bis ' + fmtD(b.ende) + '</span></span>' +
+    '<span class="bar"><i style="width:' + (remainFrac(b) * 100).toFixed(1) + '%"></i></span>' +
+    '</button></li>';
+}
+
+function renderList(){
+  $('sortSel').value = sortBy[view];
+  const cats = distinct('kategorie');
+  if (catF && !cats.includes(catF)) catF = '';
+  $('catFilter').innerHTML = '<option value="">Alle Kategorien</option>' + cats.map(c => '<option' + (c === catF ? ' selected' : '') + '>' + esc(c) + '</option>').join('');
+
+  // Hinweise
+  let n = '';
+  if (view === 'gueltig'){
+    const nB = listFor('bald').length;
+    if (nB) n += '<div class="banner"><p>' + (nB === 1 ? '1 Garantie läuft' : nB + ' Garantien laufen') + ' in den nächsten ' + settings.vorlauf + ' Tagen ab.</p><button type="button" data-go="bald">Anzeigen</button></div>';
+    if (belege.length && backupFaellig()){
+      const t = meta.lastBackup ? 'Letztes Backup vor ' + diffDays(parseD(meta.lastBackup), today()) + ' Tagen.' : 'Noch kein Backup erstellt.';
+      n += '<div class="banner info"><p>' + t + '</p><button type="button" data-go="backup">Backup</button></div>';
+    }
+  }
+  $('notice').innerHTML = n;
+
+  const base = listFor(view);
+  const list = applyFilter(base);
+  const sum = list.reduce((s, b) => s + (b.preis || 0), 0);
+  $('summary').textContent = list.length ? (list.length === 1 ? '1 Beleg' : list.length + ' Belege') + (sum ? ', Warenwert ' + CHF.format(sum) : '') : '';
+  $('list').innerHTML = list.map(rowHTML).join('');
+
+  const e = $('empty');
+  if (list.length){ e.hidden = true; }
+  else {
+    e.hidden = false;
+    if (base.length) e.textContent = 'Keine Treffer für diese Suche oder Kategorie.';
+    else if (view === 'gueltig') e.textContent = belege.length ? 'Keine Belege mit laufender Garantie.' : 'Noch keine Belege erfasst. Mit «+ Beleg» den ersten erfassen.';
+    else if (view === 'bald') e.textContent = 'Keine Garantie läuft in den nächsten ' + settings.vorlauf + ' Tagen ab.';
+    else e.textContent = 'Keine abgelaufenen Garantien.';
+  }
+  fillThumbs($('list'));
+}
+
+function backupFaellig(){
+  if (!meta.lastBackup) return true;
+  return diffDays(parseD(meta.lastBackup), today()) >= settings.backupTage;
+}
+
+function renderMore(){
+  $('setVorlauf').value = settings.vorlauf;
+  $('setBackupTage').value = settings.backupTage;
+  $('lastBackupInfo').textContent = meta.lastBackup ? 'Letztes Backup: ' + fmtD(meta.lastBackup) + '.' : 'Noch kein Backup erstellt.';
+  $('appVersion').textContent = 'Belege, Version ' + APP_VERSION;
+  const info = $('storageInfo');
+  const fotosAnz = belege.reduce((s, b) => s + (b.fotos ? b.fotos.length : 0), 0);
+  let txt = belege.length + ' Belege, ' + fotosAnz + ' Fotos.';
+  info.textContent = txt;
+  if (navigator.storage && navigator.storage.estimate){
+    navigator.storage.estimate().then(est => {
+      if (est && est.usage != null) info.textContent = txt + ' Belegt: ' + (est.usage / 1048576).toFixed(1) + ' MB.';
+    }).catch(() => {});
+  }
+}
+
+/* ================= Formular ================= */
+function fillDatalists(){
+  const cats = [...new Set(KAT_VORSCHLAEGE.concat(distinct('kategorie')))];
+  $('catList').innerHTML = cats.map(c => '<option value="' + esc(c) + '">').join('');
+  $('haendlerList').innerHTML = distinct('haendler').map(c => '<option value="' + esc(c) + '">').join('');
+}
+function markYears(){
+  document.querySelectorAll('#quickYears button').forEach(b => b.classList.toggle('on', Number(b.dataset.years) === form.years));
+}
+function openForm(b){
+  const heute = isoD(today());
+  form = {id: b ? b.id : null, fotos: [], removed: [], years: null};
+  $('formTitle').textContent = b ? 'Beleg bearbeiten' : 'Neuer Beleg';
+  $('fName').value = b ? b.name : '';
+  $('fHaendler').value = b ? (b.haendler || '') : '';
+  $('fPreis').value = b && b.preis != null ? b.preis.toFixed(2) : '';
+  $('fKategorie').value = b ? (b.kategorie || '') : '';
+  $('fSerien').value = b ? (b.serien || '') : '';
+  $('fNotizen').value = b ? (b.notizen || '') : '';
+  $('fKauf').value = b ? b.kauf : heute;
+  $('fEnde').value = b ? b.ende : addYears(heute, 2);
+  form.years = b ? matchYears(b.kauf, b.ende) : 2;
+  if (b) form.fotos = (b.fotos || []).map(id => ({id, isNew:false}));
+  $('formError').hidden = true;
+  fillDatalists();
+  renderFormFotos();
+  markYears();
+  openSheet('sheetForm');
+}
+function renderFormFotos(){
+  const g = $('photoGrid');
+  g.innerHTML = form.fotos.map((f, i) =>
+    '<div class="pt"><img ' + (f.isNew ? 'src="' + f.url + '"' : 'data-foto="' + esc(f.id) + '"') + ' alt="Foto ' + (i + 1) + '">' +
+    '<button type="button" class="pdel" data-i="' + i + '" aria-label="Foto entfernen">×</button></div>'
+  ).join('') + '<label class="padd" for="fPhotoInput"><span>+</span>Foto</label>';
+  fillThumbs(g);
+}
+function discardForm(){
+  if (form) form.fotos.filter(f => f.isNew).forEach(f => URL.revokeObjectURL(f.url));
+  form = null;
+}
+async function saveForm(){
+  const name = $('fName').value.trim();
+  const kauf = $('fKauf').value, ende = $('fEnde').value;
+  const pr = $('fPreis').value.trim().replace(/['’\s]/g, '').replace(',', '.');
+  const err = [];
+  if (!name) err.push('Bezeichnung fehlt.');
+  if (!kauf) err.push('Kaufdatum fehlt.');
+  if (!ende) err.push('Garantieende fehlt.');
+  if (kauf && ende && ende < kauf) err.push('Garantieende liegt vor dem Kaufdatum.');
+  let preis = null;
+  if (pr){ preis = Number(pr); if (!isFinite(preis) || preis < 0){ err.push('Preis ist keine gültige Zahl.'); preis = null; } }
+  if (err.length){
+    $('formError').innerHTML = err.map(esc).join('<br>');
+    $('formError').hidden = false;
+    $('sheetForm').scrollTop = 0;
+    return;
+  }
+  busy(true, 'Wird gesichert …');
+  try {
+    const neu = form.fotos.filter(f => f.isNew);
+    for (const f of neu){
+      await Fotos.put({id:f.id, type:'image/jpeg', data: await blobToBuf(f.big), thumb: await blobToBuf(f.th)});
+    }
+    const alt = belege.find(b => b.id === form.id);
+    const jetzt = new Date().toISOString();
+    const rec = {
+      id: form.id || uid(), name,
+      haendler: $('fHaendler').value.trim(), kategorie: $('fKategorie').value.trim(),
+      preis: preis == null ? null : Math.round(preis * 100) / 100,
+      serien: $('fSerien').value.trim(), notizen: $('fNotizen').value.trim(),
+      kauf, ende, fotos: form.fotos.map(f => f.id),
+      erstellt: alt ? alt.erstellt : jetzt, geaendert: jetzt
+    };
+    const next = belege.slice();
+    const idx = next.findIndex(b => b.id === rec.id);
+    if (idx >= 0) next[idx] = rec; else next.push(rec);
+    await Storage.set('belege', next);
+    belege = next;
+    for (const id of form.removed){ try { await Fotos.del(id); } catch(e){} dropThumb(id); }
+    neu.forEach(f => thumbURL.set(f.id, f.url));
+    const warEdit = !!alt;
+    form = null;
+    closeSheet('sheetForm');
+    render();
+    toast('Beleg gesichert');
+    if (warEdit) openDetail(rec.id);
+  } catch(e){
+    toast('Fehler beim Sichern: ' + (e && e.message ? e.message : e));
+  } finally { busy(false); }
+}
+
+/* ================= Detail ================= */
+function clearDetailMedia(){ detailURLs.forEach(u => u && URL.revokeObjectURL(u)); detailURLs = []; detailFiles = []; }
+async function openDetail(id){
+  const b = belege.find(x => x.id === id);
+  if (!b) return;
+  cur = b;
+  clearDetailMedia();
+  const st = status(b), r = daysLeft(b), a = Math.abs(r);
+  const unit = r < 0 ? (a === 1 ? 'Tag seit Ablauf der Garantie' : 'Tage seit Ablauf der Garantie')
+             : r === 0 ? 'Garantie läuft heute ab'
+             : (r === 1 ? 'Tag Garantie übrig' : 'Tage Garantie übrig');
+  const facts = [
+    ['Händler', b.haendler], ['Kategorie', b.kategorie],
+    ['Preis', b.preis != null ? CHF.format(b.preis) : ''],
+    ['Kaufdatum', fmtD(b.kauf)], ['Garantiedauer', dauerText(b)],
+    ['Garantieende', fmtD(b.ende)], ['Seriennummer', b.serien]
+  ].filter(f => f[1]);
+  const fotos = b.fotos || [];
+  $('dTitle').textContent = STATUS_TXT[st].charAt(0).toUpperCase() + STATUS_TXT[st].slice(1);
+  $('dBody').innerHTML =
+    '<div class="hero st-' + st + '"><div class="big">' + a.toLocaleString('de-CH') + '</div><div class="unit">' + esc(unit) + '</div>' +
+    '<div class="hsub">' + (r < 0 ? 'Garantie endete am ' : 'Garantie bis ') + fmtD(b.ende) + '</div>' +
+    '<span class="bar"><i style="width:' + (remainFrac(b) * 100).toFixed(1) + '%"></i></span></div>' +
+    '<h2 class="dname">' + esc(b.name) + '</h2>' +
+    '<dl class="facts">' + facts.map(f => '<div><dt>' + esc(f[0]) + '</dt><dd>' + esc(f[1]) + '</dd></div>').join('') + '</dl>' +
+    (b.notizen ? '<div class="notes">' + esc(b.notizen) + '</div>' : '') +
+    '<div class="dh">Fotos</div>' +
+    (fotos.length ? '<div class="dphotos">' + fotos.map((f, i) => '<button type="button" class="dp" data-i="' + i + '"><img alt="Foto ' + (i + 1) + '"></button>').join('') + '</div>'
+                  : '<p class="nofoto">Keine Fotos erfasst.</p>');
+  openSheet('sheetDetail');
+  const imgs = $('dBody').querySelectorAll('.dp img');
+  for (let i = 0; i < fotos.length; i++){
+    try {
+      const rec = await Fotos.get(fotos[i]);
+      if (!rec || cur !== b) continue;
+      const blob = new Blob([rec.data], {type: rec.type || 'image/jpeg'});
+      const u = URL.createObjectURL(blob);
+      detailURLs[i] = u;
+      detailFiles.push(new File([blob], fileSafe(b.name) + '-' + (i + 1) + '.jpg', {type:'image/jpeg'}));
+      if (imgs[i]) imgs[i].src = u;
+    } catch(e){}
+  }
+}
+function closeDetail(){ closeSheet('sheetDetail'); clearDetailMedia(); cur = null; }
+function belegText(b){
+  return [
+    b.name,
+    b.haendler && 'Händler: ' + b.haendler,
+    b.kategorie && 'Kategorie: ' + b.kategorie,
+    b.preis != null && 'Preis: ' + CHF.format(b.preis),
+    'Kaufdatum: ' + fmtD(b.kauf),
+    'Garantie bis: ' + fmtD(b.ende) + ' (' + restText(b) + ')',
+    b.serien && 'Seriennummer: ' + b.serien,
+    b.notizen && 'Notizen: ' + b.notizen
+  ].filter(Boolean).join('\n');
+}
+async function shareCur(){
+  if (!cur) return;
+  const data = {title: cur.name, text: belegText(cur)};
+  if (detailFiles.length && navigator.canShare && navigator.canShare({files: detailFiles})) data.files = detailFiles;
+  if (!navigator.share){
+    try { await navigator.clipboard.writeText(data.text); toast('Teilen nicht verfügbar. Text wurde kopiert.'); }
+    catch(e){ toast('Teilen wird von diesem Browser nicht unterstützt.'); }
+    return;
+  }
+  try { await navigator.share(data); }
+  catch(e){ if (e.name !== 'AbortError') toast('Teilen fehlgeschlagen: ' + e.message); }
+}
+async function deleteCur(){
+  const b = cur; if (!b) return;
+  const n = (b.fotos || []).length;
+  if (!confirm('Beleg «' + b.name + '»' + (n ? ' mit ' + n + (n === 1 ? ' Foto' : ' Fotos') : '') + ' endgültig löschen?')) return;
+  try {
+    const next = belege.filter(x => x.id !== b.id);
+    await Storage.set('belege', next);
+    belege = next;
+    for (const id of b.fotos || []){ try { await Fotos.del(id); } catch(e){} dropThumb(id); }
+    closeDetail();
+    render();
+    toast('Beleg gelöscht');
+  } catch(e){ toast('Löschen fehlgeschlagen: ' + e.message); }
+}
+
+/* ================= Vollbild ================= */
+function openViewer(url){
+  if (!url) return;
+  $('viewerImg').src = url;
+  $('viewer').classList.remove('zoom');
+  $('viewer').hidden = false;
+  $('viewer').scrollTop = 0;
+}
+
+/* ================= Teilen / Datei ausgeben ================= */
+function ready(title, text, label, action){
+  $('readyTitle').textContent = title;
+  $('readyText').textContent = text;
+  $('btnReadyGo').textContent = label;
+  readyAction = action;
+  $('readyDlg').hidden = false;
+}
+function download(blob, name){
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 15000);
+}
+async function shareFile(file, onDone){
+  try { await navigator.share({files:[file], title:file.name}); if (onDone) onDone(); return 'ok'; }
+  catch(e){ return e.name === 'AbortError' ? 'abort' : e.name === 'NotAllowedError' ? 'gesture' : 'error'; }
+}
+async function deliver(blob, name, onDone){
+  const file = new File([blob], name, {type: blob.type});
+  if (navigator.share && navigator.canShare && navigator.canShare({files:[file]})){
+    const r = await shareFile(file, onDone);
+    if (r === 'ok' || r === 'abort') return;
+    if (r === 'gesture'){
+      ready('Datei bereit', name, 'Teilen / Sichern', () => shareFile(file, onDone));
+      return;
+    }
+  }
+  download(blob, name);
+  if (onDone) onDone();
+}
+
+/* ================= Export ================= */
+function scopeList(){
+  const s = $('exScope').value;
+  return listFor(s).slice().sort(CMP.ende_asc);
+}
+const SCOPE_TXT = {alle:'alle', gueltig:'mit Garantie', bald:'Garantie läuft bald ab', abgelaufen:'Garantie abgelaufen'};
+
+async function exportPdf(){
+  const list = scopeList();
+  if (!list.length){ toast('Keine Belege in dieser Auswahl.'); return; }
+  busy(true, 'PDF wird vorbereitet …');
+  try {
+    printURLs.forEach(u => URL.revokeObjectURL(u)); printURLs = [];
+    const mitFotos = $('exPhotos').checked;
+    const sum = list.reduce((s, b) => s + (b.preis || 0), 0);
+    let h = '<h1>Kaufbelege (' + esc(SCOPE_TXT[$('exScope').value]) + ')</h1>' +
+      '<p class="p-meta">Stand ' + fmtD(isoD(today())) + ', ' + list.length + (list.length === 1 ? ' Beleg' : ' Belege') + (sum ? ', Warenwert ' + CHF.format(sum) : '') + '</p>' +
+      '<table class="p-tab"><thead><tr><th>Bezeichnung</th><th>Händler</th><th>Kaufdatum</th><th>Garantie bis</th><th>Status</th><th class="r">Preis</th></tr></thead><tbody>' +
+      list.map(b => '<tr><td>' + esc(b.name) + (b.serien ? '<br><small>SN ' + esc(b.serien) + '</small>' : '') + '</td><td>' + esc(b.haendler || '') + '</td><td>' + fmtD(b.kauf) + '</td><td>' + fmtD(b.ende) + '</td><td>' + esc(STATUS_TXT[status(b)]) + '</td><td class="r">' + (b.preis != null ? CHF.format(b.preis) : '') + '</td></tr>').join('') +
+      '</tbody></table>';
+    if (mitFotos){
+      for (const b of list){
+        if (!b.fotos || !b.fotos.length) continue;
+        h += '<section class="p-item"><h2>' + esc(b.name) + '</h2><p>' + esc(belegText(b).split('\n').slice(1).join('\n')) + '</p><div class="p-photos">';
+        for (const id of b.fotos){
+          try {
+            const rec = await Fotos.get(id); if (!rec) continue;
+            const u = URL.createObjectURL(new Blob([rec.data], {type: rec.type || 'image/jpeg'}));
+            printURLs.push(u);
+            h += '<img src="' + u + '" alt="">';
+          } catch(e){}
+        }
+        h += '</div></section>';
+      }
+    }
+    $('printArea').innerHTML = h;
+    await Promise.all([...$('printArea').querySelectorAll('img')].map(i => i.decode ? i.decode().catch(() => {}) : Promise.resolve()));
+  } finally { busy(false); }
+  ready('PDF bereit', 'Im Druckdialog lässt sich das Dokument als PDF sichern oder teilen.', 'Druckdialog öffnen', () => window.print());
+}
+
+function csvCell(v){ v = v == null ? '' : String(v); return /[;"\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
+async function exportCsv(){
+  const list = scopeList();
+  if (!list.length){ toast('Keine Belege in dieser Auswahl.'); return; }
+  const head = ['Bezeichnung','Händler','Kategorie','Preis CHF','Kaufdatum','Garantieende','Resttage','Status','Seriennummer','Notizen','Anzahl Fotos'];
+  const rows = list.map(b => [b.name, b.haendler, b.kategorie, b.preis != null ? b.preis.toFixed(2) : '', fmtD(b.kauf), fmtD(b.ende), daysLeft(b), STATUS_TXT[status(b)], b.serien, b.notizen, (b.fotos || []).length].map(csvCell).join(';'));
+  const blob = new Blob(['\uFEFF' + [head.join(';')].concat(rows).join('\r\n')], {type:'text/csv'});
+  await deliver(blob, 'belege-' + $('exScope').value + '-' + isoD(today()) + '.csv');
+}
+
+/* ================= Backup ================= */
+async function exportBackup(){
+  busy(true, 'Backup wird erstellt …');
+  let blob;
+  try {
+    const fotos = await Fotos.all();
+    const out = {
+      app:'belege', format:1, version:APP_VERSION, exportiert:new Date().toISOString(),
+      settings, belege,
+      fotos: fotos.map(f => ({id:f.id, type:f.type, data:bufToB64(f.data), thumb:bufToB64(f.thumb)}))
+    };
+    blob = new Blob([JSON.stringify(out)], {type:'application/json'});
+  } catch(e){ busy(false); toast('Backup fehlgeschlagen: ' + e.message); return; }
+  busy(false);
+  await deliver(blob, 'belege-backup-' + isoD(today()) + '.json', () => {
+    meta.lastBackup = isoD(today()); saveMeta(); render();
+  });
+}
+async function importBackup(file){
+  let data;
+  try { data = JSON.parse(await file.text()); }
+  catch(e){ toast('Datei ist kein gültiges Backup.'); return; }
+  if (!data || data.app !== 'belege' || !Array.isArray(data.belege) || !Array.isArray(data.fotos)){
+    toast('Datei ist kein Backup dieser App.'); return;
+  }
+  const datum = data.exportiert ? fmtD(isoD(new Date(data.exportiert))) : 'unbekannt';
+  if (!confirm('Backup vom ' + datum + ' mit ' + data.belege.length + ' Belegen laden?\n\nDie aktuellen Daten (' + belege.length + ' Belege) werden vollständig ersetzt.')) return;
+  busy(true, 'Backup wird geladen …');
+  try {
+    const recs = data.fotos.map(f => ({id:f.id, type:f.type || 'image/jpeg', data:b64ToBuf(f.data), thumb:b64ToBuf(f.thumb)}));
+    await tx('fotos', 'readwrite', s => { s.clear(); recs.forEach(r => s.put(r)); });
+    const neu = data.belege.map(b => Object.assign({fotos:[]}, b));
+    await Storage.set('belege', neu);
+    belege = neu;
+    if (data.settings) settings = Object.assign(settings, data.settings);
+    await Storage.set('settings', settings);
+    thumbURL.forEach(u => URL.revokeObjectURL(u)); thumbURL.clear();
+    render();
+    toast(neu.length + ' Belege geladen');
+  } catch(e){ toast('Laden fehlgeschlagen: ' + e.message); }
+  finally { busy(false); }
+}
+
+/* ================= Hinweis beim Start ================= */
+function startNotice(prevOpen){
+  const heute = isoD(today());
+  if (meta.lastNotice === heute) return;
+  const bald = listFor('bald').sort(CMP.ende_asc);
+  const neuAbgelaufen = prevOpen ? belege.filter(b => b.ende >= prevOpen && b.ende < heute).sort(CMP.ende_asc) : [];
+  if (!bald.length && !neuAbgelaufen.length) return;
+  let h = '';
+  if (bald.length) h += '<p>Innerhalb von ' + settings.vorlauf + ' Tagen läuft ab:</p><ul>' + bald.map(b => '<li><strong>' + esc(b.name) + '</strong>, ' + esc(restText(b)) + '</li>').join('') + '</ul>';
+  if (neuAbgelaufen.length) h += '<p>Seit dem letzten Öffnen abgelaufen:</p><ul>' + neuAbgelaufen.map(b => '<li><strong>' + esc(b.name) + '</strong>, am ' + fmtD(b.ende) + '</li>').join('') + '</ul>';
+  $('noticeBody').innerHTML = h;
+  $('btnNoticeShow').dataset.go = bald.length ? 'bald' : 'abgelaufen';
+  $('noticeDlg').hidden = false;
+  meta.lastNotice = heute;
+}
+
+/* ================= Ereignisse ================= */
+function setView(v){ view = v; window.scrollTo(0, 0); render(); }
+function bind(){
+  $('btnAdd').addEventListener('click', () => openForm(null));
+  document.querySelectorAll('#appFooter [data-view]').forEach(t => t.addEventListener('click', () => setView(t.dataset.view)));
+
+  $('search').addEventListener('input', e => { query = e.target.value; renderList(); });
+  $('search').addEventListener('focus', () => { document.body.classList.add('kbd'); measure(); });
+  $('search').addEventListener('blur', () => { document.body.classList.remove('kbd'); measure(); });
+  $('sortSel').addEventListener('change', e => { sortBy[view] = e.target.value; renderList(); });
+  $('catFilter').addEventListener('change', e => { catF = e.target.value; renderList(); });
+  $('list').addEventListener('click', e => { const r = e.target.closest('.row'); if (r) openDetail(r.dataset.id); });
+  $('notice').addEventListener('click', e => {
+    const b = e.target.closest('[data-go]'); if (!b) return;
+    if (b.dataset.go === 'backup') exportBackup(); else setView(b.dataset.go);
+  });
+
+  // Formular
+  $('btnCancel').addEventListener('click', () => { discardForm(); closeSheet('sheetForm'); });
+  $('btnSave').addEventListener('click', saveForm);
+  $('fPhotoInput').addEventListener('change', async e => {
+    const files = [...e.target.files]; e.target.value = '';
+    if (!files.length || !form) return;
+    busy(true, files.length > 1 ? 'Fotos werden verarbeitet …' : 'Foto wird verarbeitet …');
+    for (const f of files){
+      try { const p = await processImage(f); form.fotos.push({id:uid(), isNew:true, big:p.big, th:p.th, url:URL.createObjectURL(p.th)}); }
+      catch(err){ toast(err.message); }
+    }
+    busy(false);
+    renderFormFotos();
+  });
+  $('photoGrid').addEventListener('click', e => {
+    const b = e.target.closest('.pdel'); if (!b || !form) return;
+    const f = form.fotos.splice(Number(b.dataset.i), 1)[0];
+    if (!f) return;
+    if (f.isNew) URL.revokeObjectURL(f.url); else form.removed.push(f.id);
+    renderFormFotos();
+  });
+  $('quickYears').addEventListener('click', e => {
+    const b = e.target.closest('[data-years]'); if (!b || !form) return;
+    const kauf = $('fKauf').value;
+    if (!kauf){ toast('Zuerst Kaufdatum wählen.'); return; }
+    form.years = Number(b.dataset.years);
+    $('fEnde').value = addYears(kauf, form.years);
+    markYears();
+  });
+  $('fKauf').addEventListener('change', () => {
+    if (!form) return;
+    const kauf = $('fKauf').value;
+    if (kauf && form.years) $('fEnde').value = addYears(kauf, form.years);
+    else form.years = matchYears(kauf, $('fEnde').value);
+    markYears();
+  });
+  $('fEnde').addEventListener('change', () => { if (!form) return; form.years = matchYears($('fKauf').value, $('fEnde').value); markYears(); });
+
+  // Detail
+  $('btnDetailClose').addEventListener('click', closeDetail);
+  $('btnEdit').addEventListener('click', () => { const b = cur; if (!b) return; closeDetail(); openForm(b); });
+  $('btnShare').addEventListener('click', shareCur);
+  $('btnDelete').addEventListener('click', deleteCur);
+  $('dBody').addEventListener('click', e => { const p = e.target.closest('.dp'); if (p) openViewer(detailURLs[Number(p.dataset.i)]); });
+
+  // Vollbild
+  $('btnViewerClose').addEventListener('click', () => { $('viewer').hidden = true; $('viewerImg').removeAttribute('src'); });
+  $('viewerImg').addEventListener('click', () => $('viewer').classList.toggle('zoom'));
+
+  // Dialoge
+  $('btnNoticeOk').addEventListener('click', () => { $('noticeDlg').hidden = true; saveMeta(); });
+  $('btnNoticeShow').addEventListener('click', e => { $('noticeDlg').hidden = true; saveMeta(); setView(e.currentTarget.dataset.go || 'bald'); });
+  $('btnReadyGo').addEventListener('click', () => { $('readyDlg').hidden = true; const a = readyAction; readyAction = null; if (a) a(); });
+  $('btnReadyClose').addEventListener('click', () => { $('readyDlg').hidden = true; readyAction = null; });
+
+  // Mehr
+  $('setVorlauf').addEventListener('change', async e => {
+    let v = Math.round(Number(e.target.value)); if (!isFinite(v)) v = 30; v = Math.max(0, Math.min(365, v));
+    settings.vorlauf = v; e.target.value = v; await Storage.set('settings', settings); render(); toast('Vorlaufzeit: ' + v + ' Tage');
+  });
+  $('setBackupTage').addEventListener('change', async e => {
+    let v = Math.round(Number(e.target.value)); if (!isFinite(v)) v = 30; v = Math.max(7, Math.min(365, v));
+    settings.backupTage = v; e.target.value = v; await Storage.set('settings', settings); render();
+  });
+  $('btnPdf').addEventListener('click', exportPdf);
+  $('btnCsv').addEventListener('click', exportCsv);
+  $('btnBackup').addEventListener('click', exportBackup);
+  $('btnImport').addEventListener('click', () => $('fileImport').click());
+  $('fileImport').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) importBackup(f); });
+
+  window.addEventListener('resize', measure);
+  window.addEventListener('orientationchange', () => setTimeout(measure, 300));
+  if (window.ResizeObserver){ const ro = new ResizeObserver(measure); ro.observe($('appHeader')); ro.observe($('appFooter')); }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
+}
+
+/* ================= Start ================= */
+async function init(){
+  measure();
+  bind();
+  try {
+    const b = await Storage.get('belege');
+    belege = Array.isArray(b) ? b.map(x => Object.assign({fotos:[]}, x)) : [];
+    settings = Object.assign(settings, (await Storage.get('settings')) || {});
+    meta = Object.assign(meta, (await Storage.get('meta')) || {});
+  } catch(e){
+    document.querySelector('#viewList .wrap').innerHTML = '<div class="banner"><p>Der lokale Speicher ist nicht verfügbar (' + esc(e && e.message ? e.message : e) + '). Privater Modus? Die App kann so keine Daten sichern.</p></div>';
+    return;
+  }
+  const prevOpen = meta.lastOpen;
+  render();
+  startNotice(prevOpen);
+  meta.lastOpen = isoD(today());
+  saveMeta();
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
+}
+init();
+</script>
+</body>
+</html>
