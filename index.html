@@ -163,7 +163,56 @@ body.kbd #appFooter{display:none}
   background:var(--bg); overflow-x:hidden; overflow-y:auto; -webkit-overflow-scrolling:touch;
   overscroll-behavior:contain; touch-action:pan-y; width:100%; max-width:100vw;
 }
-.sheet-head,.sheet-body{max-width:100%; overflow-x:hidden}
+.sheet-head,.sheet-body{max-width:100%; overflow-x:clip}
+.sheet .field input,.sheet .field select,.sheet .field textarea{background:var(--surface)}
+
+/* Auswahlfeld mit gefilterter Liste (Händler, Kategorie) */
+.combo{position:relative}
+.combo input{padding-right:46px}
+.combo-tg{
+  position:absolute; top:0; right:0; width:46px; height:44px; border:0; background:none;
+  color:var(--muted); display:flex; align-items:center; justify-content:center; padding:0;
+}
+.combo-tg svg{width:18px; height:18px; transition:transform .15s}
+.combo.open .combo-tg svg{transform:rotate(180deg)}
+.combo-list{
+  position:absolute; left:0; right:0; top:calc(100% + 4px); z-index:1; margin:0; padding:0; list-style:none;
+  background:var(--surface); border:1px solid var(--line); border-radius:10px; overflow-y:auto;
+  max-height:232px; -webkit-overflow-scrolling:touch; overscroll-behavior:contain;
+  box-shadow:0 10px 28px rgba(0,0,0,.18);
+}
+.combo-list li{padding:11px 14px; font-size:16px; cursor:pointer; overflow-wrap:anywhere}
+.combo-list li + li{border-top:1px solid var(--line)}
+.combo-list li:active{background:var(--accent-soft)}
+.combo-list li.new{color:var(--accent); font-weight:600}
+.combo-list li.none{color:var(--muted); cursor:default; font-size:15px}
+.combo-list mark{background:none; color:inherit; font-weight:700}
+
+/* Listen bearbeiten (Export-Ansicht) */
+.ladd{display:flex; gap:8px; margin:8px 0 10px}
+.ladd input,.lst input{
+  flex:1; min-width:0; border:1px solid var(--line); background:var(--bg);
+  border-radius:10px; padding:10px 12px; min-height:44px;
+}
+.btn-sm{
+  flex:none; border:1px solid var(--accent); background:var(--accent); color:var(--accent-ink);
+  border-radius:10px; padding:0 14px; min-height:44px; font-weight:600; font-size:15px;
+}
+.lst{list-style:none; margin:0; padding:0; border:1px solid var(--line); border-radius:10px; overflow:hidden}
+.lst li{display:flex; align-items:center; gap:4px; padding:4px 4px 4px 12px; min-height:52px}
+.lst li + li{border-top:1px solid var(--line)}
+.lst li.edit{padding-left:6px}
+.lst .ln{flex:1; min-width:0; overflow-wrap:anywhere}
+.lst .lc{display:block; font-size:13px; color:var(--muted)}
+.lst li.lempty{color:var(--muted); font-size:14px}
+.ib{
+  flex:none; width:44px; height:44px; border:0; background:none; color:var(--accent);
+  display:flex; align-items:center; justify-content:center; padding:0; border-radius:8px;
+}
+.ib svg{width:20px; height:20px}
+.ib.del{color:var(--exp)}
+.ib.ok{color:var(--ok)}
+.ib:active{background:var(--accent-soft)}
 .sheet-head{
   position:sticky; top:0; z-index:2; background:var(--surface); border-bottom:1px solid var(--line);
   padding:env(safe-area-inset-top) calc(8px + env(safe-area-inset-right)) 0 calc(8px + env(safe-area-inset-left));
@@ -347,6 +396,25 @@ body.kbd #appFooter{display:none}
       </div>
 
       <div class="panel">
+        <h2>Händler</h2>
+        <div class="ladd">
+          <input id="addHaendler" type="text" placeholder="Neuer Händler" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done">
+          <button type="button" class="btn-sm" data-add="haendler">Hinzufügen</button>
+        </div>
+        <ul id="edHaendler" class="lst" data-key="haendler"></ul>
+      </div>
+
+      <div class="panel">
+        <h2>Kategorien</h2>
+        <div class="ladd">
+          <input id="addKategorie" type="text" placeholder="Neue Kategorie" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done">
+          <button type="button" class="btn-sm" data-add="kategorie">Hinzufügen</button>
+        </div>
+        <ul id="edKategorie" class="lst" data-key="kategorie"></ul>
+        <p class="hint">Umbenennen ändert den Eintrag auch in allen Belegen, die ihn verwenden.</p>
+      </div>
+
+      <div class="panel">
         <h2>Datensicherung</h2>
         <p class="hint" id="lastBackupInfo"></p>
         <button id="btnBackup" class="btn primary" type="button">Backup erstellen (inkl. Fotos)</button>
@@ -408,17 +476,23 @@ body.kbd #appFooter{display:none}
     <label class="field"><span>Garantieende *</span>
       <input id="fEnde" type="date">
     </label>
-    <label class="field"><span>Händler</span>
-      <input id="fHaendler" type="text" autocomplete="off" list="haendlerList">
-      <datalist id="haendlerList"></datalist>
-    </label>
+    <div class="field"><span>Händler</span>
+      <div class="combo" id="cbHaendler">
+        <input id="fHaendler" type="text" autocomplete="off" autocorrect="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="lstHaendler" enterkeyhint="done">
+        <button type="button" class="combo-tg" aria-label="Alle Händler anzeigen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+        <ul id="lstHaendler" class="combo-list" role="listbox" hidden></ul>
+      </div>
+    </div>
     <label class="field"><span>Preis in CHF</span>
       <input id="fPreis" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00">
     </label>
-    <label class="field"><span>Kategorie</span>
-      <input id="fKategorie" type="text" autocomplete="off" list="catList">
-      <datalist id="catList"></datalist>
-    </label>
+    <div class="field"><span>Kategorie</span>
+      <div class="combo" id="cbKategorie">
+        <input id="fKategorie" type="text" autocomplete="off" autocorrect="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="lstKategorie" enterkeyhint="done">
+        <button type="button" class="combo-tg" aria-label="Alle Kategorien anzeigen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+        <ul id="lstKategorie" class="combo-list" role="listbox" hidden></ul>
+      </div>
+    </div>
     <label class="field"><span>Seriennummer</span>
       <input id="fSerien" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false">
     </label>
@@ -479,7 +553,7 @@ body.kbd #appFooter{display:none}
 
 <script>
 'use strict';
-const APP_VERSION = '1.0.1';
+const APP_VERSION = '1.1.0';
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const CHF = new Intl.NumberFormat('de-CH', {style:'currency', currency:'CHF'});
@@ -537,6 +611,8 @@ let form = null;
 let cur = null, detailURLs = [], detailFiles = [];
 let printURLs = [];
 let readyAction = null;
+let listen = {haendler:[], kategorie:[]};
+let editing = null;
 
 /* ================= Datum ================= */
 function today(){ const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
@@ -771,6 +847,8 @@ function backupFaellig(){
 }
 
 function renderMore(){
+  renderListEditor('haendler');
+  renderListEditor('kategorie');
   $('setVorlauf').value = settings.vorlauf;
   $('setBackupTage').value = settings.backupTage;
   $('lastBackupInfo').textContent = meta.lastBackup ? 'Letztes Backup: ' + fmtD(meta.lastBackup) + '.' : 'Noch kein Backup erstellt.';
@@ -787,11 +865,187 @@ function renderMore(){
 }
 
 /* ================= Formular ================= */
-function fillDatalists(){
-  const cats = [...new Set(KAT_VORSCHLAEGE.concat(distinct('kategorie')))];
-  $('catList').innerHTML = cats.map(c => '<option value="' + esc(c) + '">').join('');
-  $('haendlerList').innerHTML = distinct('haendler').map(c => '<option value="' + esc(c) + '">').join('');
+/* ---------- Listen Händler / Kategorie ---------- */
+const LKEYS = ['haendler', 'kategorie'];
+const LNAME = {haendler:'Händler', kategorie:'Kategorie'};
+const sortDe = arr => arr.sort((a, b) => a.localeCompare(b, 'de-CH', {sensitivity:'base'}));
+function normListen(){
+  LKEYS.forEach(k => {
+    const m = new Map();
+    ((listen && listen[k]) || []).forEach(s => { s = String(s == null ? '' : s).trim(); if (s && !m.has(s.toLowerCase())) m.set(s.toLowerCase(), s); });
+    listen[k] = sortDe([...m.values()]);
+  });
 }
+function findEntry(k, v){ const l = String(v || '').trim().toLowerCase(); return l ? listen[k].find(x => x.toLowerCase() === l) : undefined; }
+function usage(k, v){ const l = v.toLowerCase(); return belege.filter(b => (b[k] || '').toLowerCase() === l).length; }
+async function saveListen(){ await Storage.set('listen', listen); }
+
+/* ---------- Auswahlfeld mit Filter ---------- */
+const COMBOS = [
+  {key:'haendler', box:'cbHaendler', input:'fHaendler', list:'lstHaendler'},
+  {key:'kategorie', box:'cbKategorie', input:'fKategorie', list:'lstKategorie'}
+];
+function hl(s, q){
+  if (!q) return esc(s);
+  const i = s.toLowerCase().indexOf(q);
+  if (i < 0) return esc(s);
+  return esc(s.slice(0, i)) + '<mark>' + esc(s.slice(i, i + q.length)) + '</mark>' + esc(s.slice(i + q.length));
+}
+function comboRender(c, all){
+  const inp = $(c.input), ul = $(c.list);
+  const typed = inp.value.trim();
+  const q = all ? '' : typed.toLowerCase();
+  let items = listen[c.key];
+  if (q) items = items.filter(x => x.toLowerCase().includes(q))
+    .sort((a, b) => (b.toLowerCase().startsWith(q) - a.toLowerCase().startsWith(q)) || a.localeCompare(b, 'de-CH', {sensitivity:'base'}));
+  let html = items.map(x => '<li role="option" data-v="' + esc(x) + '">' + hl(x, q) + '</li>').join('');
+  if (typed && !findEntry(c.key, typed)) html += '<li class="new" data-v="' + esc(typed) + '">Neu: «' + esc(typed) + '»</li>';
+  if (!html) html = '<li class="none">' + (listen[c.key].length ? 'Keine Treffer.' : 'Liste ist leer. Eintippen erfasst einen neuen Eintrag.') + '</li>';
+  ul.innerHTML = html;
+  ul.scrollTop = 0;
+  ul.hidden = false;
+  $(c.box).classList.add('open');
+  inp.setAttribute('aria-expanded', 'true');
+  requestAnimationFrame(() => revealCombo(c));
+}
+function comboClose(c){
+  const ul = $(c.list);
+  if (ul.hidden) return;
+  ul.hidden = true;
+  $(c.box).classList.remove('open');
+  $(c.input).setAttribute('aria-expanded', 'false');
+}
+function revealCombo(c){
+  const ul = $(c.list), s = ul.closest('.sheet');
+  if (!s || ul.hidden) return;
+  const sr = s.getBoundingClientRect();
+  const head = s.querySelector('.sheet-head');
+  const minTop = sr.top + (head ? head.offsetHeight : 0) + 8;
+  const over = ul.getBoundingClientRect().bottom - (sr.bottom - 8);
+  if (over <= 0) return;
+  const room = $(c.input).getBoundingClientRect().top - minTop;
+  s.scrollTop += Math.max(0, Math.min(over, room));
+}
+function bindCombos(){
+  COMBOS.forEach(c => {
+    const inp = $(c.input), ul = $(c.list), tg = $(c.box).querySelector('.combo-tg');
+    inp.addEventListener('focus', () => comboRender(c, false));
+    inp.addEventListener('input', () => comboRender(c, false));
+    inp.addEventListener('keydown', e => {
+      if (e.key === 'Enter'){ e.preventDefault(); comboClose(c); inp.blur(); }
+      else if (e.key === 'Escape') comboClose(c);
+    });
+    tg.addEventListener('click', () => { if (ul.hidden) comboRender(c, true); else comboClose(c); });
+    ul.addEventListener('click', e => {
+      const li = e.target.closest('li[data-v]'); if (!li) return;
+      inp.value = li.dataset.v;
+      comboClose(c);
+      inp.blur();
+    });
+  });
+  const outside = e => COMBOS.forEach(c => { if (!$(c.box).contains(e.target)) comboClose(c); });
+  document.addEventListener('pointerdown', outside);
+  document.addEventListener('focusin', outside);
+}
+
+/* ---------- Listen bearbeiten (Export-Ansicht) ---------- */
+const ICO = {
+  edit:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>',
+  del:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M10 7V4h4v3M6 7l1 13h10l1-13"/></svg>',
+  ok:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>',
+  cancel:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>'
+};
+function renderListEditor(k){
+  const ul = $(k === 'haendler' ? 'edHaendler' : 'edKategorie');
+  if (!listen[k].length){ ul.innerHTML = '<li class="lempty">Noch keine Einträge.</li>'; return; }
+  ul.innerHTML = listen[k].map(v => {
+    if (editing && editing.key === k && editing.v === v)
+      return '<li class="edit" data-v="' + esc(v) + '"><input type="text" value="' + esc(v) + '" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done" aria-label="' + LNAME[k] + ' umbenennen">' +
+        '<button type="button" class="ib ok" data-act="ok" aria-label="Sichern">' + ICO.ok + '</button>' +
+        '<button type="button" class="ib" data-act="cancel" aria-label="Abbrechen">' + ICO.cancel + '</button></li>';
+    const n = usage(k, v);
+    return '<li data-v="' + esc(v) + '"><span class="ln">' + esc(v) + (n ? '<span class="lc">' + (n === 1 ? '1 Beleg' : n + ' Belege') + '</span>' : '') + '</span>' +
+      '<button type="button" class="ib" data-act="edit" aria-label="' + esc(v) + ' bearbeiten">' + ICO.edit + '</button>' +
+      '<button type="button" class="ib del" data-act="del" aria-label="' + esc(v) + ' löschen">' + ICO.del + '</button></li>';
+  }).join('');
+  const ein = ul.querySelector('li.edit input');
+  if (ein){ ein.focus(); ein.select(); }
+}
+async function addEntry(k){
+  const inp = $(k === 'haendler' ? 'addHaendler' : 'addKategorie');
+  const v = inp.value.trim();
+  if (!v){ inp.focus(); return; }
+  const ex = findEntry(k, v);
+  if (ex){ toast('«' + ex + '» ist bereits vorhanden.'); return; }
+  listen[k].push(v); sortDe(listen[k]);
+  try { await saveListen(); } catch(e){ toast('Sichern fehlgeschlagen: ' + e.message); return; }
+  inp.value = '';
+  renderListEditor(k);
+  toast('«' + v + '» hinzugefügt');
+}
+async function setInBelege(k, alt, neu){
+  const l = alt.toLowerCase();
+  if (!belege.some(b => (b[k] || '').toLowerCase() === l)) return;
+  const next = belege.map(b => (b[k] || '').toLowerCase() === l ? Object.assign({}, b, {[k]: neu}) : b);
+  await Storage.set('belege', next);
+  belege = next;
+}
+async function renameEntry(k, alt, neu){
+  neu = neu.trim();
+  if (!neu){ toast('Der Eintrag darf nicht leer sein.'); return; }
+  if (neu === alt){ editing = null; renderListEditor(k); return; }
+  const other = listen[k].find(x => x !== alt && x.toLowerCase() === neu.toLowerCase());
+  const n = usage(k, alt);
+  if (other && !confirm('«' + other + '» ist bereits vorhanden. «' + alt + '» damit zusammenführen?' + (n ? '\n\n' + (n === 1 ? '1 Beleg wird' : n + ' Belege werden') + ' angepasst.' : ''))) return;
+  const ziel = other || neu;
+  try {
+    listen[k] = sortDe(listen[k].filter(x => x !== alt).concat(other ? [] : [ziel]));
+    await saveListen();
+    await setInBelege(k, alt, ziel);
+  } catch(e){ toast('Sichern fehlgeschlagen: ' + e.message); return; }
+  if (k === 'kategorie' && catF === alt) catF = ziel;
+  editing = null;
+  render();
+  toast(other ? 'Zusammengeführt' : 'Umbenannt' + (n ? ', ' + (n === 1 ? '1 Beleg' : n + ' Belege') + ' angepasst' : ''));
+}
+async function deleteEntry(k, v){
+  const n = usage(k, v);
+  if (!confirm('«' + v + '» aus der Liste ' + (k === 'haendler' ? 'Händler' : 'Kategorien') + ' löschen?')) return;
+  let auchBelege = false;
+  if (n) auchBelege = confirm((n === 1 ? '1 Beleg verwendet' : n + ' Belege verwenden') + ' «' + v + '».\n\nOK: Eintrag auch dort entfernen.\nAbbrechen: Belege behalten den Eintrag.');
+  try {
+    listen[k] = listen[k].filter(x => x !== v);
+    await saveListen();
+    if (auchBelege) await setInBelege(k, v, '');
+  } catch(e){ toast('Löschen fehlgeschlagen: ' + e.message); return; }
+  if (auchBelege && k === 'kategorie' && catF === v) catF = '';
+  if (editing && editing.v === v) editing = null;
+  render();
+  toast('«' + v + '» gelöscht');
+}
+function bindListEditors(){
+  ['edHaendler', 'edKategorie'].forEach(id => {
+    const ul = $(id), k = ul.dataset.key;
+    ul.addEventListener('click', e => {
+      const b = e.target.closest('[data-act]'); if (!b) return;
+      const li = b.closest('li'), v = li.dataset.v, act = b.dataset.act;
+      if (act === 'edit'){ editing = {key:k, v}; renderListEditor(k); }
+      else if (act === 'cancel'){ editing = null; renderListEditor(k); }
+      else if (act === 'ok') renameEntry(k, v, li.querySelector('input').value);
+      else if (act === 'del') deleteEntry(k, v);
+    });
+    ul.addEventListener('keydown', e => {
+      if (e.target.tagName !== 'INPUT') return;
+      const li = e.target.closest('li');
+      if (e.key === 'Enter'){ e.preventDefault(); renameEntry(k, li.dataset.v, e.target.value); }
+      else if (e.key === 'Escape'){ editing = null; renderListEditor(k); }
+    });
+  });
+  document.querySelectorAll('[data-add]').forEach(b => b.addEventListener('click', () => addEntry(b.dataset.add)));
+  [['addHaendler','haendler'], ['addKategorie','kategorie']].forEach(([id, k]) =>
+    $(id).addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); addEntry(k); } }));
+}
+
 function markYears(){
   document.querySelectorAll('#quickYears button').forEach(b => b.classList.toggle('on', Number(b.dataset.years) === form.years));
 }
@@ -810,7 +1064,7 @@ function openForm(b){
   form.years = b ? matchYears(b.kauf, b.ende) : 2;
   if (b) form.fotos = (b.fotos || []).map(id => ({id, isNew:false}));
   $('formError').hidden = true;
-  fillDatalists();
+  COMBOS.forEach(comboClose);
   renderFormFotos();
   markYears();
   openSheet('sheetForm');
@@ -852,9 +1106,12 @@ async function saveForm(){
     }
     const alt = belege.find(b => b.id === form.id);
     const jetzt = new Date().toISOString();
+    const hIn = $('fHaendler').value.trim(), kIn = $('fKategorie').value.trim();
+    const haendler = hIn ? (findEntry('haendler', hIn) || hIn) : '';
+    const kategorie = kIn ? (findEntry('kategorie', kIn) || kIn) : '';
     const rec = {
       id: form.id || uid(), name,
-      haendler: $('fHaendler').value.trim(), kategorie: $('fKategorie').value.trim(),
+      haendler, kategorie,
       preis: preis == null ? null : Math.round(preis * 100) / 100,
       serien: $('fSerien').value.trim(), notizen: $('fNotizen').value.trim(),
       kauf, ende, fotos: form.fotos.map(f => f.id),
@@ -865,6 +1122,10 @@ async function saveForm(){
     if (idx >= 0) next[idx] = rec; else next.push(rec);
     await Storage.set('belege', next);
     belege = next;
+    let neuInListe = false;
+    if (haendler && !findEntry('haendler', haendler)){ listen.haendler.push(haendler); sortDe(listen.haendler); neuInListe = true; }
+    if (kategorie && !findEntry('kategorie', kategorie)){ listen.kategorie.push(kategorie); sortDe(listen.kategorie); neuInListe = true; }
+    if (neuInListe){ try { await saveListen(); } catch(e){} }
     for (const id of form.removed){ try { await Fotos.del(id); } catch(e){} dropThumb(id); }
     neu.forEach(f => thumbURL.set(f.id, f.url));
     const warEdit = !!alt;
@@ -1061,7 +1322,7 @@ async function exportBackup(){
     const fotos = await Fotos.all();
     const out = {
       app:'belege', format:1, version:APP_VERSION, exportiert:new Date().toISOString(),
-      settings, belege,
+      settings, listen, belege,
       fotos: fotos.map(f => ({id:f.id, type:f.type, data:bufToB64(f.data), thumb:bufToB64(f.thumb)}))
     };
     blob = new Blob([JSON.stringify(out)], {type:'application/json'});
@@ -1088,6 +1349,12 @@ async function importBackup(file){
     await Storage.set('belege', neu);
     belege = neu;
     if (data.settings) settings = Object.assign(settings, data.settings);
+    listen = data.listen && Array.isArray(data.listen.haendler) && Array.isArray(data.listen.kategorie)
+      ? {haendler:data.listen.haendler.slice(), kategorie:data.listen.kategorie.slice()}
+      : {haendler:distinct('haendler'), kategorie:KAT_VORSCHLAEGE.concat(distinct('kategorie'))};
+    normListen();
+    await saveListen();
+    editing = null;
     await Storage.set('settings', settings);
     thumbURL.forEach(u => URL.revokeObjectURL(u)); thumbURL.clear();
     render();
@@ -1115,6 +1382,8 @@ function startNotice(prevOpen){
 /* ================= Ereignisse ================= */
 function setView(v){ view = v; window.scrollTo(0, 0); render(); }
 function bind(){
+  bindCombos();
+  bindListEditors();
   $('btnAdd').addEventListener('click', () => openForm(null));
   document.querySelectorAll('#appFooter [data-view]').forEach(t => t.addEventListener('click', () => setView(t.dataset.view)));
 
@@ -1219,6 +1488,9 @@ async function init(){
     const b = await Storage.get('belege');
     belege = Array.isArray(b) ? b.map(x => Object.assign({fotos:[]}, x)) : [];
     settings = Object.assign(settings, (await Storage.get('settings')) || {});
+    const l = await Storage.get('listen');
+    if (l && Array.isArray(l.haendler) && Array.isArray(l.kategorie)){ listen = l; normListen(); }
+    else { listen = {haendler:distinct('haendler'), kategorie:KAT_VORSCHLAEGE.concat(distinct('kategorie'))}; normListen(); await saveListen(); }
     meta = Object.assign(meta, (await Storage.get('meta')) || {});
   } catch(e){
     document.querySelector('#viewList .wrap').innerHTML = '<div class="banner"><p>Der lokale Speicher ist nicht verfügbar (' + esc(e && e.message ? e.message : e) + '). Privater Modus? Die App kann so keine Daten sichern.</p></div>';
