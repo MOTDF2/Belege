@@ -31,7 +31,7 @@
     --ok-bg:#15301F; --soon-bg:#3A2A10; --exp-bg:#3A1A1A;
   }
 }
-*{box-sizing:border-box}
+*{box-sizing:border-box; touch-action:manipulation}
 html{-webkit-text-size-adjust:100%;background:var(--bg)}
 body{
   margin:0; background:var(--bg); color:var(--ink);
@@ -282,9 +282,9 @@ body.kbd #appFooter{display:none}
   position:fixed; top:0; left:0; right:0; bottom:0; z-index:70; background:#000;
   overflow:auto; -webkit-overflow-scrolling:touch;
 }
-#viewer .vwrap{min-height:100%; display:flex; align-items:center; justify-content:center}
-#viewerImg{max-width:100%; max-height:100vh; display:block}
-#viewer.zoom .vwrap{display:block}
+#viewer .vwrap{height:100%; display:flex; align-items:center; justify-content:center}
+#viewerImg{max-width:100%; max-height:100%; display:block}
+#viewer.zoom .vwrap{display:block; height:auto}
 #viewer.zoom #viewerImg{max-width:none; max-height:none; width:220%}
 #btnViewerClose{
   position:fixed; z-index:71; top:calc(10px + env(safe-area-inset-top)); right:calc(12px + env(safe-area-inset-right));
@@ -300,7 +300,7 @@ body.kbd #appFooter{display:none}
   position:fixed; top:0; left:0; right:0; bottom:0; z-index:80; background:rgba(0,0,0,.45);
   display:flex; align-items:center; justify-content:center; padding:24px;
 }
-.dlg-box{background:var(--surface); border-radius:16px; padding:18px; width:100%; max-width:420px; max-height:80vh; overflow:auto}
+.dlg-box{background:var(--surface); border-radius:16px; padding:18px; width:100%; max-width:420px; max-height:100%; overflow:auto}
 .dlg-box h3{margin:0 0 8px; font-size:18px}
 .dlg-box ul{margin:8px 0; padding-left:18px}
 .dlg-box li{margin:4px 0}
@@ -553,7 +553,7 @@ body.kbd #appFooter{display:none}
 
 <script>
 'use strict';
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.1.1';
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const CHF = new Intl.NumberFormat('de-CH', {style:'currency', currency:'CHF'});
@@ -1195,16 +1195,21 @@ function belegText(b){
     b.notizen && 'Notizen: ' + b.notizen
   ].filter(Boolean).join('\n');
 }
+/* iOS: navigator.share nur mit { files }, ohne title/text. Die Belegdaten gehen deshalb als .txt-Datei mit. */
 async function shareCur(){
   if (!cur) return;
-  const data = {title: cur.name, text: belegText(cur)};
-  if (detailFiles.length && navigator.canShare && navigator.canShare({files: detailFiles})) data.files = detailFiles;
-  if (!navigator.share){
-    try { await navigator.clipboard.writeText(data.text); toast('Teilen nicht verfügbar. Text wurde kopiert.'); }
+  const text = belegText(cur);
+  const txt = new File([text], fileSafe(cur.name) + '.txt', {type:'text/plain'});
+  const can = f => !!(f.length && navigator.share && navigator.canShare && navigator.canShare({files:f}));
+  const files = can(detailFiles.concat([txt])) ? detailFiles.concat([txt])
+              : can(detailFiles) ? detailFiles.slice()
+              : can([txt]) ? [txt] : null;
+  if (!files){
+    try { await navigator.clipboard.writeText(text); toast('Teilen nicht verfügbar. Daten wurden kopiert.'); }
     catch(e){ toast('Teilen wird von diesem Browser nicht unterstützt.'); }
     return;
   }
-  try { await navigator.share(data); }
+  try { await navigator.share({files}); }
   catch(e){ if (e.name !== 'AbortError') toast('Teilen fehlgeschlagen: ' + e.message); }
 }
 async function deleteCur(){
@@ -1246,7 +1251,7 @@ function download(blob, name){
   setTimeout(() => URL.revokeObjectURL(url), 15000);
 }
 async function shareFile(file, onDone){
-  try { await navigator.share({files:[file], title:file.name}); if (onDone) onDone(); return 'ok'; }
+  try { await navigator.share({files:[file]}); if (onDone) onDone(); return 'ok'; }
   catch(e){ return e.name === 'AbortError' ? 'abort' : e.name === 'NotAllowedError' ? 'gesture' : 'error'; }
 }
 async function deliver(blob, name, onDone){
