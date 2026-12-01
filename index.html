@@ -392,7 +392,8 @@ body.kbd #appFooter{display:none}
         <label class="inline"><input id="exPhotos" type="checkbox" checked><span>Fotos ins PDF übernehmen</span></label>
         <button id="btnPdf" class="btn primary" type="button">PDF erstellen</button>
         <button id="btnCsv" class="btn" type="button">CSV für Excel erstellen</button>
-        <p class="hint">PDF: Im Druckdialog über «Teilen» als PDF in Dateien sichern oder versenden. CSV enthält die Liste ohne Fotos. Einzelne Belege lassen sich in der Detailansicht teilen.</p>
+        <button id="btnPrint" class="btn" type="button">Über Druckdialog drucken</button>
+        <p class="hint">PDF: wird als Datei erstellt und lässt sich über «Teilen» in Dateien sichern oder versenden. Der Druckdialog ist eine Alternative für Computer, in der Homescreen-App auf dem iPhone funktioniert er nicht zuverlässig. CSV enthält die Liste ohne Fotos. Einzelne Belege lassen sich in der Detailansicht teilen.</p>
       </div>
 
       <div class="panel">
@@ -553,7 +554,7 @@ body.kbd #appFooter{display:none}
 
 <script>
 'use strict';
-const APP_VERSION = '1.1.1';
+const APP_VERSION = '1.2.0';
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const CHF = new Intl.NumberFormat('de-CH', {style:'currency', currency:'CHF'});
@@ -768,12 +769,20 @@ const CMP = {
 function applyFilter(arr){
   const q = query.trim().toLowerCase();
   let out = arr;
-  if (catF) out = out.filter(b => (b.kategorie || '') === catF);
+  if (catF){ const c = catF.toLowerCase(); out = out.filter(b => (b.kategorie || '').trim().toLowerCase() === c); }
   if (q) out = out.filter(b => [b.name, b.haendler, b.kategorie, b.serien, b.notizen].some(x => (x || '').toLowerCase().includes(q)));
   return out.slice().sort(CMP[sortBy[view]] || CMP.ende_asc);
 }
+/* Eindeutig ohne Rücksicht auf Gross-/Kleinschreibung, erste Schreibweise gewinnt. */
 function distinct(field){
-  return [...new Set(belege.map(b => (b[field] || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'de-CH'));
+  const m = new Map();
+  belege.forEach(b => { const v = (b[field] || '').trim(); if (v && !m.has(v.toLowerCase())) m.set(v.toLowerCase(), v); });
+  return [...m.values()].sort((a, b) => a.localeCompare(b, 'de-CH'));
+}
+function normSettings(s){
+  const n = (v, min, max) => { v = Math.round(Number(v)); return isFinite(v) ? Math.max(min, Math.min(max, v)) : null; };
+  const v = n(s.vorlauf, 0, 365), t = n(s.backupTage, 7, 365);
+  return Object.assign(s, {vorlauf: v == null ? 30 : v, backupTage: t == null ? 30 : t});
 }
 
 function render(){
@@ -808,7 +817,7 @@ function rowHTML(b){
 function renderList(){
   $('sortSel').value = sortBy[view];
   const cats = distinct('kategorie');
-  if (catF && !cats.includes(catF)) catF = '';
+  if (catF){ const c = cats.find(x => x.toLowerCase() === catF.toLowerCase()); catF = c || ''; }
   $('catFilter').innerHTML = '<option value="">Alle Kategorien</option>' + cats.map(c => '<option' + (c === catF ? ' selected' : '') + '>' + esc(c) + '</option>').join('');
 
   // Hinweise
@@ -1003,7 +1012,7 @@ async function renameEntry(k, alt, neu){
     await saveListen();
     await setInBelege(k, alt, ziel);
   } catch(e){ toast('Sichern fehlgeschlagen: ' + e.message); return; }
-  if (k === 'kategorie' && catF === alt) catF = ziel;
+  if (k === 'kategorie' && catF.toLowerCase() === alt.toLowerCase()) catF = ziel;
   editing = null;
   render();
   toast(other ? 'Zusammengeführt' : 'Umbenannt' + (n ? ', ' + (n === 1 ? '1 Beleg' : n + ' Belege') + ' angepasst' : ''));
@@ -1018,7 +1027,7 @@ async function deleteEntry(k, v){
     await saveListen();
     if (auchBelege) await setInBelege(k, v, '');
   } catch(e){ toast('Löschen fehlgeschlagen: ' + e.message); return; }
-  if (auchBelege && k === 'kategorie' && catF === v) catF = '';
+  if (auchBelege && k === 'kategorie' && catF.toLowerCase() === v.toLowerCase()) catF = '';
   if (editing && editing.v === v) editing = null;
   render();
   toast('«' + v + '» gelöscht');
@@ -1275,10 +1284,11 @@ function scopeList(){
 }
 const SCOPE_TXT = {alle:'alle', gueltig:'mit Garantie', bald:'Garantie läuft bald ab', abgelaufen:'Garantie abgelaufen'};
 
-async function exportPdf(){
+/* Druckdialog (Alternative für Computer). Auf dem iPhone in der Homescreen-App nicht zuverlässig. */
+async function exportPrint(){
   const list = scopeList();
   if (!list.length){ toast('Keine Belege in dieser Auswahl.'); return; }
-  busy(true, 'PDF wird vorbereitet …');
+  busy(true, 'Druck wird vorbereitet …');
   try {
     printURLs.forEach(u => URL.revokeObjectURL(u)); printURLs = [];
     const mitFotos = $('exPhotos').checked;
@@ -1306,7 +1316,224 @@ async function exportPdf(){
     $('printArea').innerHTML = h;
     await Promise.all([...$('printArea').querySelectorAll('img')].map(i => i.decode ? i.decode().catch(() => {}) : Promise.resolve()));
   } finally { busy(false); }
-  ready('PDF bereit', 'Im Druckdialog lässt sich das Dokument als PDF sichern oder teilen.', 'Druckdialog öffnen', () => window.print());
+  ready('Druck bereit', 'Im Druckdialog lässt sich das Dokument drucken oder als PDF sichern.', 'Druckdialog öffnen', () => window.print());
+}
+
+/* ================= PDF-Datei (eigener Generator, ohne Bibliothek) ================= */
+/* Standardschriften Helvetica / Helvetica-Bold mit WinAnsi-Codierung.
+   Zeichenbreiten in 1/1000 em für die Codes 32–255. */
+const PDF_W = {
+  R:[278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584,761,556,0,222,556,333,1000,556,556,333,1000,667,333,1000,0,611,0,0,222,222,333,333,350,556,1000,333,1000,500,333,944,0,500,667,278,333,556,556,556,556,260,556,333,737,370,556,584,333,737,333,400,584,333,333,333,556,537,278,333,333,365,556,834,834,834,611,667,667,667,667,667,667,1000,722,667,667,667,667,278,278,278,278,722,722,778,778,778,778,778,584,778,722,722,722,722,667,667,611,556,556,556,556,556,556,889,500,556,556,556,556,278,278,278,278,556,556,556,556,556,556,556,584,611,556,556,556,556,500,556,500],
+  B:[278,333,474,556,556,889,722,238,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,333,333,584,584,584,611,975,722,722,722,722,667,611,778,722,278,556,722,611,833,722,778,667,778,722,667,611,722,667,944,667,667,611,333,278,333,584,556,333,556,611,556,611,556,333,611,611,278,278,556,278,889,611,611,611,611,389,556,333,611,556,778,556,556,500,389,280,389,584,761,556,0,278,556,500,1000,556,556,333,1000,667,333,1000,0,611,0,0,278,278,500,500,350,556,1000,333,1000,556,333,944,0,500,667,278,333,556,556,556,556,280,556,333,737,370,556,584,333,737,333,400,584,333,333,333,611,556,278,333,333,365,556,834,834,834,611,722,722,722,722,722,722,1000,722,667,667,667,667,278,278,278,278,722,722,778,778,778,778,778,584,778,722,722,722,722,667,667,611,556,556,556,556,556,556,889,556,556,556,556,556,278,278,278,278,611,611,611,611,611,611,611,584,611,611,611,611,611,556,611,556]
+};
+const WIN_EXTRA = {0x20AC:0x80,0x201A:0x82,0x0192:0x83,0x201E:0x84,0x2026:0x85,0x2020:0x86,0x2021:0x87,0x02C6:0x88,0x2030:0x89,0x0160:0x8A,0x2039:0x8B,0x0152:0x8C,0x017D:0x8E,0x2018:0x91,0x2019:0x92,0x201C:0x93,0x201D:0x94,0x2022:0x95,0x2013:0x96,0x2014:0x97,0x02DC:0x98,0x2122:0x99,0x0161:0x9A,0x203A:0x9B,0x0153:0x9C,0x017E:0x9E,0x0178:0x9F,0x202F:0xA0,0x2009:0x20,0x2007:0x20};
+/* Text in WinAnsi umsetzen. Nicht darstellbare Zeichen (z. B. Emoji) werden zu «?». */
+function winAnsi(s){
+  let o = '';
+  for (const ch of String(s == null ? '' : s)){
+    const c = ch.codePointAt(0);
+    if (c === 9) o += ' ';
+    else if ((c >= 32 && c < 127) || (c >= 160 && c <= 255)) o += String.fromCharCode(c);
+    else if (WIN_EXTRA[c] != null) o += String.fromCharCode(WIN_EXTRA[c]);
+    else o += '?';
+  }
+  return o;
+}
+function pdfWidth(s, bold, size){
+  const t = bold ? PDF_W.B : PDF_W.R; let w = 0;
+  for (let i = 0; i < s.length; i++) w += t[s.charCodeAt(i) - 32] || 0;
+  return w * size / 1000;
+}
+/* Zeilenumbruch nach Wörtern, zu lange Wörter werden hart getrennt. Ergebnis ist WinAnsi. */
+function pdfWrap(text, bold, size, maxW){
+  const lines = [];
+  String(text == null ? '' : text).split(/\r?\n/).forEach(par => {
+    let line = '';
+    for (let w of winAnsi(par).split(' ')){
+      const cand = line ? line + ' ' + w : w;
+      if (pdfWidth(cand, bold, size) <= maxW){ line = cand; continue; }
+      if (line) lines.push(line);
+      while (w.length > 1 && pdfWidth(w, bold, size) > maxW){
+        let i = 1;
+        while (i < w.length - 1 && pdfWidth(w.slice(0, i + 1), bold, size) <= maxW) i++;
+        lines.push(w.slice(0, i)); w = w.slice(i);
+      }
+      line = w;
+    }
+    lines.push(line);
+  });
+  return lines;
+}
+function pdfStr(s){
+  let o = '(';
+  for (let i = 0; i < s.length; i++){
+    const c = s.charCodeAt(i);
+    if (c === 40 || c === 41 || c === 92) o += '\\' + s[i];
+    else if (c < 32 || c > 126) o += '\\' + (c & 0xFF).toString(8).padStart(3, '0');
+    else o += s[i];
+  }
+  return o + ')';
+}
+const pdfN = n => String(Math.round(n * 100) / 100);
+/* Breite, Höhe und Farbkanäle aus dem JPEG-Kopf (SOF-Marker) lesen. */
+function jpegInfo(buf){
+  const u = new Uint8Array(buf);
+  if (u.length < 4 || u[0] !== 0xFF || u[1] !== 0xD8) return null;
+  let i = 2;
+  while (i + 9 < u.length){
+    if (u[i] !== 0xFF){ i++; continue; }
+    const m = u[i + 1];
+    if (m === 0xFF){ i++; continue; }
+    if (m === 0x01 || (m >= 0xD0 && m <= 0xD8)){ i += 2; continue; }
+    if (m >= 0xC0 && m <= 0xCF && m !== 0xC4 && m !== 0xC8 && m !== 0xCC)
+      return {h:(u[i + 5] << 8) | u[i + 6], w:(u[i + 7] << 8) | u[i + 8], n:u[i + 9]};
+    i += 2 + ((u[i + 2] << 8) | u[i + 3]);
+  }
+  return null;
+}
+/* PDF-Datei aus Seiteninhalten (Content-Streams, nur ASCII) und JPEG-Bildern zusammensetzen. */
+function pdfFile(pages, images, title){
+  const enc = s => { const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i) & 0xFF; return u; };
+  const parts = [], offs = []; let pos = 0;
+  const put = x => { const u = typeof x === 'string' ? enc(x) : x; parts.push(u); pos += u.length; };
+  const obj = (n, fn) => { offs[n] = pos; put(n + ' 0 obj\n'); fn(); put('\nendobj\n'); };
+  const imgNo = i => 6 + i, pageNo = p => 6 + images.length + 2 * p;
+  const total = 5 + images.length + 2 * pages.length;
+  put('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
+  obj(1, () => put('<< /Type /Catalog /Pages 2 0 R >>'));
+  obj(2, () => put('<< /Type /Pages /Count ' + pages.length + ' /Kids [' + pages.map((_, p) => pageNo(p) + ' 0 R').join(' ') + '] >>'));
+  obj(3, () => put('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>'));
+  obj(4, () => put('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>'));
+  obj(5, () => put('<< /Title ' + pdfStr(winAnsi(title)) + ' /Creator ' + pdfStr('Belege ' + APP_VERSION) + ' >>'));
+  images.forEach((im, i) => obj(imgNo(i), () => {
+    put('<< /Type /XObject /Subtype /Image /Width ' + im.w + ' /Height ' + im.h + ' /ColorSpace /' + (im.n === 1 ? 'DeviceGray' : 'DeviceRGB') +
+        ' /BitsPerComponent 8 /Filter /DCTDecode /Length ' + im.data.length + ' >>\nstream\n');
+    put(im.data); put('\nendstream');
+  }));
+  const xo = images.length ? ' /XObject << ' + images.map((_, i) => '/Im' + i + ' ' + imgNo(i) + ' 0 R').join(' ') + ' >>' : '';
+  pages.forEach((c, p) => {
+    obj(pageNo(p), () => put('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /Font << /F1 3 0 R /F2 4 0 R >>' + xo + ' >> /Contents ' + (pageNo(p) + 1) + ' 0 R >>'));
+    obj(pageNo(p) + 1, () => { put('<< /Length ' + c.length + ' >>\nstream\n'); put(c); put('\nendstream'); });
+  });
+  const xref = pos;
+  let x = 'xref\n0 ' + (total + 1) + '\n0000000000 65535 f \n';
+  for (let n = 1; n <= total; n++) x += String(offs[n]).padStart(10, '0') + ' 00000 n \n';
+  put(x + 'trailer\n<< /Size ' + (total + 1) + ' /Root 1 0 R /Info 5 0 R >>\nstartxref\n' + xref + '\n%%EOF\n');
+  return new Blob(parts, {type:'application/pdf'});
+}
+/* Inhalt wie beim Druck: Titel, Tabelle, optional pro Beleg ein Abschnitt mit Fotos. A4, Rand 14 mm. */
+async function makePdf(list, scope, mitFotos){
+  const MM = 72 / 25.4, W = 595.28, H = 841.89, M = 14 * MM, CW = W - 2 * M;
+  const pages = [], images = [];
+  let cur, y;
+  const newPage = () => { cur = []; pages.push(cur); y = H - M; };
+  const atTop = () => y >= H - M - 0.01;
+  const text = (x, yb, s, bold, size, gray) => cur.push('BT /' + (bold ? 'F2' : 'F1') + ' ' + size + ' Tf ' + (gray || 0) + ' g ' + pdfN(x) + ' ' + pdfN(yb) + ' Td ' + pdfStr(s) + ' Tj ET');
+  const hline = (yy, w, gray) => cur.push(gray + ' G ' + w + ' w ' + pdfN(M) + ' ' + pdfN(yy) + ' m ' + pdfN(W - M) + ' ' + pdfN(yy) + ' l S');
+  const block = (lines, x, top, bold, size, gray, right, colW) => lines.forEach((s, i) =>
+    text(right ? x + colW - pdfWidth(s, bold, size) : x, top - size - i * size * 1.3, s, bold, size, gray));
+
+  const stand = fmtD(isoD(today()));
+  const titel = 'Kaufbelege (' + SCOPE_TXT[scope] + ')';
+  const sum = list.reduce((s, b) => s + (b.preis || 0), 0);
+  newPage();
+  text(M, y - 16, winAnsi(titel), true, 16);
+  y -= 16 * 1.4;
+  text(M, y - 9.5, winAnsi('Stand ' + stand + ', ' + list.length + (list.length === 1 ? ' Beleg' : ' Belege') + (sum ? ', Warenwert ' + CHF.format(sum) : '')), false, 9.5, 0.27);
+  y -= 9.5 * 1.3 + 14;
+
+  // Tabelle
+  const FS = 9, PX = 4, PY = 4, LH = FS * 1.3;
+  const cols = [{t:'Bezeichnung', w:150}, {t:'Händler', w:95}, {t:'Kaufdatum', w:58}, {t:'Garantie bis', w:62}, {t:'Status', w:70}, {t:'Preis', w:CW - 435, r:true}];
+  let cx = M; cols.forEach(c => { c.x = cx; cx += c.w; });
+  const head = () => {
+    const hl = cols.map(c => pdfWrap(c.t, true, FS, c.w - 2 * PX));
+    const h = Math.max(...hl.map(l => l.length)) * LH + 2 * PY;
+    cols.forEach((c, i) => block(hl[i], c.x + PX, y - PY, true, FS, 0, c.r, c.w - 2 * PX));
+    y -= h; hline(y, 0.8, 0);
+  };
+  head();
+  for (const b of list){
+    const cells = [b.name, b.haendler || '', fmtD(b.kauf), fmtD(b.ende), STATUS_TXT[status(b)], b.preis != null ? CHF.format(b.preis) : '']
+      .map((v, i) => pdfWrap(v, false, FS, cols[i].w - 2 * PX));
+    const sn = b.serien ? pdfWrap('SN ' + b.serien, false, 7.5, cols[0].w - 2 * PX) : [];
+    const h = Math.max(cells[0].length * LH + sn.length * 7.5 * 1.3, ...cells.slice(1).map(l => l.length * LH)) + 2 * PY;
+    if (y - h < M){ newPage(); head(); }
+    cols.forEach((c, i) => block(cells[i], c.x + PX, y - PY, false, FS, 0, c.r, c.w - 2 * PX));
+    if (sn.length) block(sn, cols[0].x + PX, y - PY - cells[0].length * LH, false, 7.5, 0.33);
+    y -= h; hline(y, 0.4, 0.73);
+  }
+
+  // Abschnitte mit Fotos
+  if (mitFotos){
+    const GAP = 3 * MM, BW = Math.min(85 * MM, (CW - GAP) / 2), BH = 120 * MM;
+    for (const b of list){
+      if (!b.fotos || !b.fotos.length) continue;
+      const imgs = [];
+      for (const id of b.fotos){
+        try {
+          const rec = await Fotos.get(id); if (!rec) continue;
+          const info = jpegInfo(rec.data);
+          if (!info || !info.w || !info.h || (info.n !== 1 && info.n !== 3)) continue;
+          const s = Math.min(BW / info.w, BH / info.h);
+          images.push({w:info.w, h:info.h, n:info.n, data:new Uint8Array(rec.data)});
+          imgs.push({i:images.length - 1, w:info.w * s, h:info.h * s});
+        } catch(e){}
+      }
+      if (!imgs.length) continue;
+      const rows = [];
+      for (let i = 0; i < imgs.length; i += 2) rows.push(imgs.slice(i, i + 2));
+      const rowH = r => Math.max(...r.map(m => m.h));
+      const hl = pdfWrap(b.name, true, 12, CW);
+      const tl = pdfWrap(belegText(b).split('\n').slice(1).join('\n'), false, 9.5, CW);
+      const headH = hl.length * 12 * 1.3 + 2 + tl.length * 9.5 * 1.3 + 3 * MM;
+      if (!atTop()){
+        y -= 8 * MM;
+        if (y - Math.min(headH + rowH(rows[0]), H - 2 * M) < M) newPage();
+      }
+      block(hl, M, y, true, 12);
+      y -= hl.length * 12 * 1.3 + 2;
+      for (const s of tl){
+        if (y - 9.5 * 1.3 < M) newPage();
+        block([s], M, y, false, 9.5);
+        y -= 9.5 * 1.3;
+      }
+      y -= 3 * MM;
+      for (const r of rows){
+        const rh = rowH(r);
+        if (y - rh < M && !atTop()) newPage();
+        let x = M;
+        r.forEach(m => {
+          const top = y, bot = top - m.h;
+          cur.push('q ' + pdfN(m.w) + ' 0 0 ' + pdfN(m.h) + ' ' + pdfN(x) + ' ' + pdfN(bot) + ' cm /Im' + m.i + ' Do Q');
+          cur.push('0.8 G 0.85 w ' + pdfN(x) + ' ' + pdfN(bot) + ' ' + pdfN(m.w) + ' ' + pdfN(m.h) + ' re S');
+          x += m.w + GAP;
+        });
+        y -= rh + GAP;
+      }
+    }
+  }
+
+  // Fusszeile mit Seitenzahl
+  const fuss = winAnsi(titel + ', Stand ' + stand);
+  const out = pages.map((c, p) => {
+    const sz = 'Seite ' + (p + 1) + ' von ' + pages.length;
+    cur = c;
+    text(M, M / 2, fuss, false, 8, 0.4);
+    text(W - M - pdfWidth(sz, false, 8), M / 2, sz, false, 8, 0.4);
+    return c.join('\n');
+  });
+  return pdfFile(out, images, titel);
+}
+async function exportPdf(){
+  const list = scopeList();
+  if (!list.length){ toast('Keine Belege in dieser Auswahl.'); return; }
+  busy(true, 'PDF wird erstellt …');
+  let blob;
+  try { blob = await makePdf(list, $('exScope').value, $('exPhotos').checked); }
+  catch(e){ busy(false); toast('PDF fehlgeschlagen: ' + (e && e.message ? e.message : e)); return; }
+  busy(false);
+  await deliver(blob, 'belege-' + $('exScope').value + '-' + isoD(today()) + '.pdf');
 }
 
 function csvCell(v){ v = v == null ? '' : String(v); return /[;"\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }
@@ -1344,16 +1571,23 @@ async function importBackup(file){
   if (!data || data.app !== 'belege' || !Array.isArray(data.belege) || !Array.isArray(data.fotos)){
     toast('Datei ist kein Backup dieser App.'); return;
   }
-  const datum = data.exportiert ? fmtD(isoD(new Date(data.exportiert))) : 'unbekannt';
-  if (!confirm('Backup vom ' + datum + ' mit ' + data.belege.length + ' Belegen laden?\n\nDie aktuellen Daten (' + belege.length + ' Belege) werden vollständig ersetzt.')) return;
+  const isD = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
+  const gueltig = data.belege.filter(b => b && typeof b === 'object' && b.id && typeof b.name === 'string' && b.name.trim() && isD(b.kauf) && isD(b.ende));
+  const ungueltig = data.belege.length - gueltig.length;
+  if (data.belege.length && !gueltig.length){ toast('Backup enthält keine gültigen Belege.'); return; }
+  const ed = data.exportiert ? new Date(data.exportiert) : null;
+  const datum = ed && !isNaN(ed) ? fmtD(isoD(ed)) : 'unbekannt';
+  if (!confirm('Backup vom ' + datum + ' mit ' + (gueltig.length === 1 ? '1 Beleg' : gueltig.length + ' Belegen') + ' laden?' +
+    (ungueltig ? '\n\n' + (ungueltig === 1 ? '1 Eintrag ist' : ungueltig + ' Einträge sind') + ' unvollständig (Bezeichnung, Kaufdatum oder Garantieende fehlt) und ' + (ungueltig === 1 ? 'wird' : 'werden') + ' übersprungen.' : '') +
+    '\n\nDie aktuellen Daten (' + belege.length + ' Belege) werden vollständig ersetzt.')) return;
   busy(true, 'Backup wird geladen …');
   try {
     const recs = data.fotos.map(f => ({id:f.id, type:f.type || 'image/jpeg', data:b64ToBuf(f.data), thumb:b64ToBuf(f.thumb)}));
     await tx('fotos', 'readwrite', s => { s.clear(); recs.forEach(r => s.put(r)); });
-    const neu = data.belege.map(b => Object.assign({fotos:[]}, b));
+    const neu = gueltig.map(b => { const x = Object.assign({fotos:[]}, b); if (!Array.isArray(x.fotos)) x.fotos = []; return x; });
     await Storage.set('belege', neu);
     belege = neu;
-    if (data.settings) settings = Object.assign(settings, data.settings);
+    if (data.settings && typeof data.settings === 'object') settings = normSettings(Object.assign(settings, data.settings));
     listen = data.listen && Array.isArray(data.listen.haendler) && Array.isArray(data.listen.kategorie)
       ? {haendler:data.listen.haendler.slice(), kategorie:data.listen.kategorie.slice()}
       : {haendler:distinct('haendler'), kategorie:KAT_VORSCHLAEGE.concat(distinct('kategorie'))};
@@ -1469,6 +1703,7 @@ function bind(){
   });
   $('btnPdf').addEventListener('click', exportPdf);
   $('btnCsv').addEventListener('click', exportCsv);
+  $('btnPrint').addEventListener('click', exportPrint);
   $('btnBackup').addEventListener('click', exportBackup);
   $('btnImport').addEventListener('click', () => $('fileImport').click());
   $('fileImport').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) importBackup(f); });
@@ -1492,7 +1727,7 @@ async function init(){
   try {
     const b = await Storage.get('belege');
     belege = Array.isArray(b) ? b.map(x => Object.assign({fotos:[]}, x)) : [];
-    settings = Object.assign(settings, (await Storage.get('settings')) || {});
+    settings = normSettings(Object.assign(settings, (await Storage.get('settings')) || {}));
     const l = await Storage.get('listen');
     if (l && Array.isArray(l.haendler) && Array.isArray(l.kategorie)){ listen = l; normListen(); }
     else { listen = {haendler:distinct('haendler'), kategorie:KAT_VORSCHLAEGE.concat(distinct('kategorie'))}; normListen(); await saveListen(); }

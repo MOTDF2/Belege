@@ -5,7 +5,7 @@
 - **Zielgerät:** iPhone des Nutzers (iOS 27.2.1, Stand 12.2026), als Homescreen-App (PWA, `display: standalone`, Hochformat).
 - **Hosting:** GitHub Pages aus dem öffentlichen Repository `MOTDF2/Belege` (Branch `main`, Root): https://motdf2.github.io/Belege/
 - **Daten:** nur lokal auf dem Gerät (IndexedDB), offline nutzbar, kein Login, keine Cloud, kein Server.
-- **Aktuelle Version:** 1.1.1 (Service-Worker-Cache `belege-v4`).
+- **Aktuelle Version:** 1.2.0 (Service-Worker-Cache `belege-v5`).
 
 ## Sprache und Stil
 - Deutsch, Schweizer Schreibweise (ss statt ß), D-A-CH-Sprachgebrauch.
@@ -85,6 +85,7 @@ Es gibt keinen Build-Schritt, keine Bibliotheken und keine Tests im Repository.
 ### settings
 - `vorlauf`: Tage, 0–365, Standard 30.
 - `backupTage`: Tage, 7–365, Standard 30.
+- Beim Laden und beim Backup-Import über `normSettings()` auf diese Bereiche begrenzt.
 
 ### meta
 - `lastBackup`, `lastOpen`, `lastNotice`: Datum `YYYY-MM-DD` oder `null`.
@@ -99,6 +100,7 @@ Es gibt keinen Build-Schritt, keine Bibliotheken und keine Tests im Repository.
 ### Backup-Datei (JSON)
 - **Struktur:** `{ app: 'belege', format: 1, version, exportiert (ISO), settings, listen, belege, fotos: [{ id, type, data (Base64), thumb (Base64) }] }`
 - **Gültig nur mit:** `app === 'belege'` und Arrays `belege` und `fotos`.
+- **Unvollständige Belege** (ohne `id`, `name`, `kauf` oder `ende` im Format `YYYY-MM-DD`) werden beim Import übersprungen; die Rückfrage nennt ihre Anzahl. Enthält das Backup Belege, aber keinen gültigen, bricht der Import ab.
 - **Import ersetzt alles:** Der Foto-Store wird geleert, belege, settings und listen werden überschrieben. Vorher fragt die App per Rückfrage nach.
 
 ### Abwärtskompatibilität (Pflicht)
@@ -156,7 +158,7 @@ Es gibt keinen Build-Schritt, keine Bibliotheken und keine Tests im Repository.
   - **Umbenennen:** Der neue Name wird in allen Belegen übernommen. Gibt es den Namen schon, wird nach einer Rückfrage zusammengeführt.
   - **Löschen eines verwendeten Eintrags:** Eine zweite Rückfrage entscheidet, ob er auch aus den Belegen entfernt wird.
   - Bleibt der Eintrag in einem Beleg stehen, kommt er beim nächsten Sichern dieses Belegs wieder in die Liste.
-- **Kategorie-Filter in der Liste:** zeigt nur Kategorien, die in Belegen verwendet werden, nicht die ganze Liste.
+- **Kategorie-Filter in der Liste:** zeigt nur Kategorien, die in Belegen verwendet werden, nicht die ganze Liste. Vergleich ohne Rücksicht auf Gross-/Kleinschreibung («küche» = «Küche»).
 - **Kategorie-Vorschläge** (`KAT_VORSCHLAEGE`): Elektronik, Computer & Handy, Haushalt, Küche, Werkzeug, Garten, Möbel, Sport & Freizeit, Kleidung, Fahrzeug, Sonstiges.
 
 ### Liste, Suche, Sortierung
@@ -178,8 +180,13 @@ Es gibt keinen Build-Schritt, keine Bibliotheken und keine Tests im Repository.
 
 ### Export
 - **Auswahl:** alle, mit Garantie, läuft bald ab, abgelaufen. Immer sortiert nach Garantieende aufsteigend.
-- **PDF:** über `window.print()`, Bereich `#printArea`, A4, Rand 14 mm.
-  - Inhalt: Tabelle, optional mit einem Abschnitt pro Beleg mit Fotos (Häkchen «Fotos ins PDF übernehmen»).
+- **PDF-Datei** (Knopf «PDF erstellen», ab 1.2.0): eigener Generator ohne Bibliothek (`makePdf()` → `pdfFile()`), Ausgabe über `deliver`.
+  - A4, Rand 14 mm, Fusszeile mit Titel, Stand und «Seite x von y».
+  - Inhalt: Titel, Tabelle (Kopf wiederholt sich pro Seite), optional pro Beleg ein Abschnitt mit Fotos (Häkchen «Fotos ins PDF übernehmen»), Fotos max. 85 × 120 mm, zwei pro Reihe.
+  - Schrift: PDF-Standardschriften Helvetica/Helvetica-Bold mit WinAnsi-Codierung, Breitentabelle `PDF_W`. Nicht darstellbare Zeichen (z. B. Emoji, ✓) werden zu «?».
+  - Fotos werden als JPEG direkt eingebettet (`DCTDecode`), Grösse aus dem JPEG-Kopf (`jpegInfo()`).
+  - Dateiname: `belege-<auswahl>-<YYYY-MM-DD>.pdf`.
+- **Druckdialog** (Knopf «Über Druckdialog drucken», Alternative für Computer): `window.print()`, Bereich `#printArea`, gleicher Inhalt per CSS `@media print`.
 - **CSV:**
   - Format: Semikolon, BOM `﻿`, CRLF, Datum TT.MM.JJJJ, Preis mit Punkt und 2 Nachkommastellen.
   - Spalten: Bezeichnung, Händler, Kategorie, Preis CHF, Kaufdatum, Garantieende, Resttage, Status, Seriennummer, Notizen, Anzahl Fotos.
@@ -194,7 +201,7 @@ Es gibt keinen Build-Schritt, keine Bibliotheken und keine Tests im Repository.
 ## Technische Grundregeln
 - **Keine externen Abhängigkeiten über CDN:** keine Schriften, Bibliotheken oder Bilder von fremden Servern. Voraussetzung für den Offline-Betrieb.
   - Falls je eine Bibliothek nötig ist: lokal ins Repository legen und in `CORE` in `sw.js` aufnehmen.
-  - Ersatzlösungen: PDF über `window.print()`, Diagramme als eigenes SVG/CSS, CSV statt Excel-Bibliothek.
+  - Ersatzlösungen: PDF über eigenen Generator (`makePdf()`), Diagramme als eigenes SVG/CSS, CSV statt Excel-Bibliothek.
 - Keine Schlüssel, Passwörter oder persönlichen Daten im Repository, denn es ist öffentlich.
 - **Speicher:** nur IndexedDB über die bestehenden Schichten `Storage` und `Fotos`. Kein `localStorage`.
 - **Teilen auf iOS:** `navigator.share({ files })` **ohne** `title`/`text`.
@@ -229,14 +236,13 @@ Es gibt keinen Build-Schritt, keine Bibliotheken und keine Tests im Repository.
 - **Updates:** erscheinen erst nach dem vollständigen Schliessen und Neuöffnen der App.
 
 ## Bekannte offene Punkte und Einschränkungen
-- **PDF über den Druckdialog (`window.print()`) funktioniert auf dem iPhone nicht** (Rückmeldung 01.12.2026, iOS 27.2.1). Die Ursache ist noch nicht geklärt.
+- **Druckdialog (`window.print()`) funktioniert in der Homescreen-App auf dem iPhone nicht** (Rückmeldung 01.12.2026, iOS 27.2.1). Ursache nicht geklärt. Seit 1.2.0 erzeugt die App die PDF-Datei selbst; der Druckdialog bleibt als Alternative.
 - **Keine echte Benachrichtigung bei geschlossener App:** Entscheid «nur In-App-Hinweis». Push braucht einen Server, Kalender-Export (.ics) wurde abgelehnt.
 - Keine Synchronisation zwischen Geräten. Datensicherung nur über das JSON-Backup.
 - Nur Fotos als Belege, keine PDF-Dateien.
 - Rückfragen nutzen native `confirm()`-Dialoge.
-- **Auf dem iPhone bestätigt** (bis 1.1.0): Tastatur- und Breiten-Fix, Auswahlliste bei offener Tastatur, Teilen.
-- **In 1.1.1 geänderte Punkte, auf dem iPhone noch nicht geprüft:**
-  - Teilen nur mit Dateien inkl. `.txt`,
-  - Service Worker mit `no-store`,
-  - Foto-Vollbild,
-  - Zoom-Sperre.
+- **Auf dem iPhone bestätigt** (bis 1.1.1): Tastatur- und Breiten-Fix, Auswahlliste bei offener Tastatur, Teilen nur mit Dateien inkl. `.txt`, Service Worker mit `no-store`, Foto-Vollbild, Zoom-Sperre.
+- **In 1.2.0 geänderte Punkte, auf dem iPhone noch nicht geprüft:**
+  - PDF-Datei über das Teilen-Menü (inkl. Fotos, Anzeige in «Dateien»),
+  - Backup-Import mit Prüfung und begrenzten Einstellungen,
+  - Kategorie-Filter ohne Gross-/Kleinschreibung.
