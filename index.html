@@ -242,6 +242,19 @@ body.kbd #appFooter{display:none}
   color:var(--muted); font-size:14px; background:var(--surface);
 }
 .padd span{font-size:28px; line-height:1}
+.docs{list-style:none; margin:6px 0 0; padding:0}
+.docs:empty{display:none}
+.docs li{
+  display:flex; align-items:center; gap:8px; min-height:52px; padding:4px 4px 4px 12px; margin:0 0 6px;
+  background:var(--surface); border:1px solid var(--line); border-radius:10px;
+}
+.docs .dn{flex:1; min-width:0; overflow-wrap:anywhere; font-size:15px}
+.docs .ds{display:block; font-size:13px; color:var(--muted)}
+.dadd{
+  display:block; border:1.5px dashed var(--muted); border-radius:10px; padding:11px; margin-top:6px;
+  text-align:center; color:var(--muted); font-size:15px; background:var(--surface);
+}
+.ret{font-size:12px; font-weight:600; color:var(--accent)}
 .vh{position:absolute; top:0; left:0; width:1px; height:1px; opacity:0; overflow:hidden; pointer-events:none; clip:rect(0 0 0 0)}
 
 /* Detail */
@@ -373,8 +386,8 @@ body.kbd #appFooter{display:none}
     <div class="wrap">
       <div class="panel">
         <h2>Hinweis auf Garantieende</h2>
-        <p class="hint">Beim Öffnen der App erscheint einmal pro Tag ein Hinweis, wenn eine Garantie innerhalb dieser Frist abläuft oder seit dem letzten Öffnen abgelaufen ist.</p>
-        <label class="field"><span>Vorlaufzeit in Tagen</span>
+        <p class="hint">Beim Öffnen der App erscheint einmal pro Tag ein Hinweis, wenn eine Garantie innerhalb dieser Frist abläuft, seit dem letzten Öffnen abgelaufen ist oder eine Rückgabefrist in den nächsten 7 Tagen endet. Die Vorlaufzeit gilt für alle Belege, die im Formular keine eigene haben.</p>
+        <label class="field"><span>Vorlaufzeit in Tagen (Standard)</span>
           <input id="setVorlauf" type="number" inputmode="numeric" min="0" max="365" step="1">
         </label>
       </div>
@@ -463,6 +476,11 @@ body.kbd #appFooter{display:none}
       <div id="photoGrid" class="photos"></div>
       <input id="fPhotoInput" class="vh" type="file" accept="image/*" multiple>
     </div>
+    <div class="field"><span>PDF-Dokumente (Rechnung, Garantieschein)</span>
+      <ul id="docList" class="docs"></ul>
+      <label class="dadd" for="fDocInput">+ PDF hinzufügen</label>
+      <input id="fDocInput" class="vh" type="file" accept="application/pdf,.pdf" multiple>
+    </div>
     <label class="field"><span>Kaufdatum *</span>
       <input id="fKauf" type="date">
     </label>
@@ -476,6 +494,19 @@ body.kbd #appFooter{display:none}
     </div>
     <label class="field"><span>Garantieende *</span>
       <input id="fEnde" type="date">
+    </label>
+    <label class="field"><span>Hinweis Tage vor Garantieende</span>
+      <input id="fVorlauf" type="number" inputmode="numeric" min="0" max="365" step="1">
+    </label>
+    <div class="field"><span>Rückgabefrist ab Kaufdatum</span>
+      <div class="quick" id="quickRet">
+        <button type="button" data-days="0">keine</button>
+        <button type="button" data-days="14">14 Tage</button>
+        <button type="button" data-days="30">30 Tage</button>
+      </div>
+    </div>
+    <label class="field"><span>Rückgabe möglich bis</span>
+      <input id="fRueck" type="date">
     </label>
     <div class="field"><span>Händler</span>
       <div class="combo" id="cbHaendler">
@@ -554,7 +585,7 @@ body.kbd #appFooter{display:none}
 
 <script>
 'use strict';
-const APP_VERSION = '1.2.0';
+const APP_VERSION = '1.3.0';
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const CHF = new Intl.NumberFormat('de-CH', {style:'currency', currency:'CHF'});
@@ -609,7 +640,7 @@ const sortBy = {gueltig:'ende_asc', bald:'ende_asc', abgelaufen:'ende_desc'};
 let query = '', catF = '';
 const thumbURL = new Map();
 let form = null;
-let cur = null, detailURLs = [], detailFiles = [];
+let cur = null, detailURLs = [], detailFiles = [], detailDocs = [];
 let printURLs = [];
 let readyAction = null;
 let listen = {haendler:[], kategorie:[]};
@@ -622,8 +653,40 @@ function isoD(dt){ return dt.getFullYear() + '-' + String(dt.getMonth()+1).padSt
 function fmtD(s){ const d = parseD(s); return d ? String(d.getDate()).padStart(2,'0') + '.' + String(d.getMonth()+1).padStart(2,'0') + '.' + d.getFullYear() : '–'; }
 function addYears(s, n){ const d = parseD(s); const m = d.getMonth(); d.setFullYear(d.getFullYear() + n); if (d.getMonth() !== m) d.setDate(0); return isoD(d); }
 function diffDays(a, b){ return Math.round((b - a) / 86400000); }
+function addDays(s, n){ const d = parseD(s); d.setDate(d.getDate() + n); return isoD(d); }
 function daysLeft(b){ return diffDays(today(), parseD(b.ende)); }
-function status(b){ const r = daysLeft(b); if (r < 0) return 'abgelaufen'; if (r <= settings.vorlauf) return 'bald'; return 'gueltig'; }
+/* Vorlauf pro Beleg (b.vorlauf), sonst Standard aus den Einstellungen. */
+function vorlaufVon(b){ return b.vorlauf != null ? b.vorlauf : settings.vorlauf; }
+function status(b){ const r = daysLeft(b); if (r < 0) return 'abgelaufen'; if (r <= vorlaufVon(b)) return 'bald'; return 'gueltig'; }
+/* Rückgabefrist: offen, solange heute ≤ rueckgabe. Hinweis, wenn sie in RUECK_TAGE Tagen endet. */
+const RUECK_TAGE = 7;
+function retLeft(b){ return b.rueckgabe ? diffDays(today(), parseD(b.rueckgabe)) : null; }
+function retOffen(b){ const r = retLeft(b); return r != null && r >= 0; }
+function retBald(b){ const r = retLeft(b); return r != null && r >= 0 && r <= RUECK_TAGE; }
+function retText(b){
+  const r = retLeft(b);
+  if (r == null) return '';
+  if (r < 0) return 'Rückgabefrist abgelaufen';
+  if (r === 0) return 'Rückgabe nur noch heute';
+  return 'Rückgabe noch ' + r + (r === 1 ? ' Tag' : ' Tage');
+}
+function matchRet(kauf, rueck){
+  if (!kauf) return null;
+  if (!rueck) return 0;
+  for (const n of [14, 30]) if (addDays(kauf, n) === rueck) return n;
+  return null;
+}
+/* Standardwerte für Felder, die ältere Belege noch nicht haben. */
+function normBeleg(b){
+  const x = Object.assign({fotos:[], dokumente:[], rueckgabe:'', vorlauf:null}, b);
+  if (!Array.isArray(x.fotos)) x.fotos = [];
+  x.dokumente = Array.isArray(x.dokumente) ? x.dokumente.filter(d => d && typeof d === 'object' && d.id) : [];
+  if (typeof x.rueckgabe !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(x.rueckgabe)) x.rueckgabe = '';
+  const v = Math.round(Number(x.vorlauf));
+  x.vorlauf = x.vorlauf == null || x.vorlauf === '' || !isFinite(v) ? null : Math.max(0, Math.min(365, v));
+  return x;
+}
+function kb(n){ return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
 const STATUS_TXT = {gueltig:'gültig', bald:'läuft bald ab', abgelaufen:'abgelaufen'};
 function span(days){
   const mo = Math.round(days / 30.44);
@@ -754,7 +817,7 @@ function listFor(v){
   return belege.filter(b => {
     const r = daysLeft(b);
     if (v === 'abgelaufen') return r < 0;
-    if (v === 'bald') return r >= 0 && r <= settings.vorlauf;
+    if (v === 'bald') return r >= 0 && r <= vorlaufVon(b);
     if (v === 'gueltig') return r >= 0;
     return true;
   });
@@ -770,7 +833,7 @@ function applyFilter(arr){
   const q = query.trim().toLowerCase();
   let out = arr;
   if (catF){ const c = catF.toLowerCase(); out = out.filter(b => (b.kategorie || '').trim().toLowerCase() === c); }
-  if (q) out = out.filter(b => [b.name, b.haendler, b.kategorie, b.serien, b.notizen].some(x => (x || '').toLowerCase().includes(q)));
+  if (q) out = out.filter(b => [b.name, b.haendler, b.kategorie, b.serien, b.notizen].concat((b.dokumente || []).map(d => d.name)).some(x => (x || '').toLowerCase().includes(q)));
   return out.slice().sort(CMP[sortBy[view]] || CMP.ende_asc);
 }
 /* Eindeutig ohne Rücksicht auf Gross-/Kleinschreibung, erste Schreibweise gewinnt. */
@@ -807,9 +870,10 @@ function rowHTML(b){
   const f = b.fotos && b.fotos[0];
   const sub = [b.haendler, b.kategorie].filter(Boolean).map(esc).join(', ');
   return '<li><button type="button" class="row st-' + st + '" data-id="' + esc(b.id) + '">' +
-    '<span class="thumb">' + (f ? '<img data-foto="' + esc(f) + '" alt="">' : '<span class="ph">' + esc((b.name || '?').charAt(0).toUpperCase()) + '</span>') + '</span>' +
+    '<span class="thumb">' + (f ? '<img data-foto="' + esc(f) + '" alt="">' : '<span class="ph">' + ((b.dokumente || []).length ? 'PDF' : esc((b.name || '?').charAt(0).toUpperCase())) + '</span>') + '</span>' +
     '<span class="main"><span class="nm">' + esc(b.name) + '</span>' + (sub ? '<span class="sub">' + sub + '</span>' : '') + '</span>' +
-    '<span class="rt"><span class="rest">' + esc(restText(b)) + '</span><span class="end">bis ' + fmtD(b.ende) + '</span></span>' +
+    '<span class="rt"><span class="rest">' + esc(restText(b)) + '</span><span class="end">bis ' + fmtD(b.ende) + '</span>' +
+    (retOffen(b) ? '<span class="ret">' + esc(retText(b)) + '</span>' : '') + '</span>' +
     '<span class="bar"><i style="width:' + (remainFrac(b) * 100).toFixed(1) + '%"></i></span>' +
     '</button></li>';
 }
@@ -824,7 +888,10 @@ function renderList(){
   let n = '';
   if (view === 'gueltig'){
     const nB = listFor('bald').length;
-    if (nB) n += '<div class="banner"><p>' + (nB === 1 ? '1 Garantie läuft' : nB + ' Garantien laufen') + ' in den nächsten ' + settings.vorlauf + ' Tagen ab.</p><button type="button" data-go="bald">Anzeigen</button></div>';
+    const rb = belege.filter(retBald).sort((a, b) => a.rueckgabe.localeCompare(b.rueckgabe));
+    if (rb.length) n += '<div class="banner info"><p>' + (rb.length === 1 ? 'Rückgabefrist endet bald: ' : 'Rückgabefristen enden bald: ') +
+      rb.map(b => '<strong>' + esc(b.name) + '</strong> (bis ' + fmtD(b.rueckgabe) + ')').join(', ') + '</p></div>';
+    if (nB) n += '<div class="banner"><p>' + (nB === 1 ? '1 Garantie läuft' : nB + ' Garantien laufen') + ' bald ab.</p><button type="button" data-go="bald">Anzeigen</button></div>';
     if (belege.length && backupFaellig()){
       const t = meta.lastBackup ? 'Letztes Backup vor ' + diffDays(parseD(meta.lastBackup), today()) + ' Tagen.' : 'Noch kein Backup erstellt.';
       n += '<div class="banner info"><p>' + t + '</p><button type="button" data-go="backup">Backup</button></div>';
@@ -844,7 +911,7 @@ function renderList(){
     e.hidden = false;
     if (base.length) e.textContent = 'Keine Treffer für diese Suche oder Kategorie.';
     else if (view === 'gueltig') e.textContent = belege.length ? 'Keine Belege mit laufender Garantie.' : 'Noch keine Belege erfasst. Mit «+ Beleg» den ersten erfassen.';
-    else if (view === 'bald') e.textContent = 'Keine Garantie läuft in den nächsten ' + settings.vorlauf + ' Tagen ab.';
+    else if (view === 'bald') e.textContent = 'Keine Garantie läuft bald ab.';
     else e.textContent = 'Keine abgelaufenen Garantien.';
   }
   fillThumbs($('list'));
@@ -864,7 +931,8 @@ function renderMore(){
   $('appVersion').textContent = 'Belege, Version ' + APP_VERSION;
   const info = $('storageInfo');
   const fotosAnz = belege.reduce((s, b) => s + (b.fotos ? b.fotos.length : 0), 0);
-  let txt = belege.length + ' Belege, ' + fotosAnz + ' Fotos.';
+  const docsAnz = belege.reduce((s, b) => s + (b.dokumente ? b.dokumente.length : 0), 0);
+  let txt = belege.length + ' Belege, ' + fotosAnz + ' Fotos, ' + docsAnz + ' PDF.';
   info.textContent = txt;
   if (navigator.storage && navigator.storage.estimate){
     navigator.storage.estimate().then(est => {
@@ -1058,9 +1126,18 @@ function bindListEditors(){
 function markYears(){
   document.querySelectorAll('#quickYears button').forEach(b => b.classList.toggle('on', Number(b.dataset.years) === form.years));
 }
+function markRet(){
+  document.querySelectorAll('#quickRet button').forEach(b => b.classList.toggle('on', Number(b.dataset.days) === form.ret));
+}
+function renderFormDocs(){
+  $('docList').innerHTML = form.docs.map((d, i) =>
+    '<li><span class="dn">' + esc(d.name) + '<span class="ds">PDF, ' + kb(d.groesse) + '</span></span>' +
+    '<button type="button" class="ib del" data-i="' + i + '" aria-label="' + esc(d.name) + ' entfernen">' + ICO.del + '</button></li>'
+  ).join('');
+}
 function openForm(b){
   const heute = isoD(today());
-  form = {id: b ? b.id : null, fotos: [], removed: [], years: null};
+  form = {id: b ? b.id : null, fotos: [], removed: [], years: null, docs: [], removedDocs: [], ret: null};
   $('formTitle').textContent = b ? 'Beleg bearbeiten' : 'Neuer Beleg';
   $('fName').value = b ? b.name : '';
   $('fHaendler').value = b ? (b.haendler || '') : '';
@@ -1071,11 +1148,20 @@ function openForm(b){
   $('fKauf').value = b ? b.kauf : heute;
   $('fEnde').value = b ? b.ende : addYears(heute, 2);
   form.years = b ? matchYears(b.kauf, b.ende) : 2;
-  if (b) form.fotos = (b.fotos || []).map(id => ({id, isNew:false}));
+  $('fRueck').value = b ? (b.rueckgabe || '') : '';
+  form.ret = matchRet($('fKauf').value, $('fRueck').value);
+  $('fVorlauf').value = b && b.vorlauf != null ? b.vorlauf : '';
+  $('fVorlauf').placeholder = 'Standard: ' + settings.vorlauf;
+  if (b){
+    form.fotos = (b.fotos || []).map(id => ({id, isNew:false}));
+    form.docs = (b.dokumente || []).map(d => ({id:d.id, name:d.name, groesse:d.groesse, isNew:false}));
+  }
   $('formError').hidden = true;
   COMBOS.forEach(comboClose);
   renderFormFotos();
+  renderFormDocs();
   markYears();
+  markRet();
   openSheet('sheetForm');
 }
 function renderFormFotos(){
@@ -1092,13 +1178,17 @@ function discardForm(){
 }
 async function saveForm(){
   const name = $('fName').value.trim();
-  const kauf = $('fKauf').value, ende = $('fEnde').value;
+  const kauf = $('fKauf').value, ende = $('fEnde').value, rueckgabe = $('fRueck').value;
   const pr = $('fPreis').value.trim().replace(/['’\s]/g, '').replace(',', '.');
+  const vlIn = $('fVorlauf').value.trim();
   const err = [];
   if (!name) err.push('Bezeichnung fehlt.');
   if (!kauf) err.push('Kaufdatum fehlt.');
   if (!ende) err.push('Garantieende fehlt.');
   if (kauf && ende && ende < kauf) err.push('Garantieende liegt vor dem Kaufdatum.');
+  if (kauf && rueckgabe && rueckgabe < kauf) err.push('Rückgabefrist liegt vor dem Kaufdatum.');
+  let vorlauf = null;
+  if (vlIn !== ''){ vorlauf = Number(vlIn); if (!Number.isInteger(vorlauf) || vorlauf < 0 || vorlauf > 365){ err.push('Hinweis-Tage: ganze Zahl von 0 bis 365 oder leer.'); vorlauf = null; } }
   let preis = null;
   if (pr){ preis = Number(pr); if (!isFinite(preis) || preis < 0){ err.push('Preis ist keine gültige Zahl.'); preis = null; } }
   if (err.length){
@@ -1113,6 +1203,9 @@ async function saveForm(){
     for (const f of neu){
       await Fotos.put({id:f.id, type:'image/jpeg', data: await blobToBuf(f.big), thumb: await blobToBuf(f.th)});
     }
+    for (const d of form.docs.filter(d => d.isNew)){
+      await Fotos.put({id:d.id, type:'application/pdf', name:d.name, data:d.buf, thumb:null});
+    }
     const alt = belege.find(b => b.id === form.id);
     const jetzt = new Date().toISOString();
     const hIn = $('fHaendler').value.trim(), kIn = $('fKategorie').value.trim();
@@ -1123,7 +1216,9 @@ async function saveForm(){
       haendler, kategorie,
       preis: preis == null ? null : Math.round(preis * 100) / 100,
       serien: $('fSerien').value.trim(), notizen: $('fNotizen').value.trim(),
-      kauf, ende, fotos: form.fotos.map(f => f.id),
+      kauf, ende, rueckgabe, vorlauf,
+      fotos: form.fotos.map(f => f.id),
+      dokumente: form.docs.map(d => ({id:d.id, name:d.name, groesse:d.groesse})),
       erstellt: alt ? alt.erstellt : jetzt, geaendert: jetzt
     };
     const next = belege.slice();
@@ -1136,6 +1231,7 @@ async function saveForm(){
     if (kategorie && !findEntry('kategorie', kategorie)){ listen.kategorie.push(kategorie); sortDe(listen.kategorie); neuInListe = true; }
     if (neuInListe){ try { await saveListen(); } catch(e){} }
     for (const id of form.removed){ try { await Fotos.del(id); } catch(e){} dropThumb(id); }
+    for (const id of form.removedDocs){ try { await Fotos.del(id); } catch(e){} }
     neu.forEach(f => thumbURL.set(f.id, f.url));
     const warEdit = !!alt;
     form = null;
@@ -1149,7 +1245,8 @@ async function saveForm(){
 }
 
 /* ================= Detail ================= */
-function clearDetailMedia(){ detailURLs.forEach(u => u && URL.revokeObjectURL(u)); detailURLs = []; detailFiles = []; }
+function clearDetailMedia(){ detailURLs.forEach(u => u && URL.revokeObjectURL(u)); detailURLs = []; detailFiles = []; detailDocs = []; }
+function pdfName(n){ n = String(n || 'dokument').replace(/[\\/:*?"<>|]+/g, '').trim() || 'dokument'; return /\.pdf$/i.test(n) ? n : n + '.pdf'; }
 async function openDetail(id){
   const b = belege.find(x => x.id === id);
   if (!b) return;
@@ -1163,9 +1260,13 @@ async function openDetail(id){
     ['Händler', b.haendler], ['Kategorie', b.kategorie],
     ['Preis', b.preis != null ? CHF.format(b.preis) : ''],
     ['Kaufdatum', fmtD(b.kauf)], ['Garantiedauer', dauerText(b)],
-    ['Garantieende', fmtD(b.ende)], ['Seriennummer', b.serien]
+    ['Garantieende', fmtD(b.ende)],
+    ['Hinweis', b.vorlauf != null ? b.vorlauf + (b.vorlauf === 1 ? ' Tag' : ' Tage') + ' vorher' : ''],
+    ['Rückgabe bis', b.rueckgabe ? fmtD(b.rueckgabe) + ' (' + (retOffen(b) ? retText(b).replace('Rückgabe ', '') : 'abgelaufen') + ')' : ''],
+    ['Seriennummer', b.serien]
   ].filter(f => f[1]);
   const fotos = b.fotos || [];
+  const docs = b.dokumente || [];
   $('dTitle').textContent = STATUS_TXT[st].charAt(0).toUpperCase() + STATUS_TXT[st].slice(1);
   $('dBody').innerHTML =
     '<div class="hero st-' + st + '"><div class="big">' + a.toLocaleString('de-CH') + '</div><div class="unit">' + esc(unit) + '</div>' +
@@ -1176,8 +1277,19 @@ async function openDetail(id){
     (b.notizen ? '<div class="notes">' + esc(b.notizen) + '</div>' : '') +
     '<div class="dh">Fotos</div>' +
     (fotos.length ? '<div class="dphotos">' + fotos.map((f, i) => '<button type="button" class="dp" data-i="' + i + '"><img alt="Foto ' + (i + 1) + '"></button>').join('') + '</div>'
-                  : '<p class="nofoto">Keine Fotos erfasst.</p>');
+                  : '<p class="nofoto">Keine Fotos erfasst.</p>') +
+    (docs.length ? '<div class="dh">PDF-Dokumente</div><ul class="docs">' + docs.map((d, i) =>
+      '<li><span class="dn">' + esc(d.name) + '<span class="ds">PDF, ' + kb(d.groesse || 0) + '</span></span>' +
+      '<button type="button" class="btn-sm" data-doc="' + i + '">Öffnen</button></li>').join('') + '</ul>' : '');
   openSheet('sheetDetail');
+  // PDF-Dateien vorab laden, damit «Öffnen» das Teilen-Menü direkt im Tipp-Handler aufrufen kann.
+  for (let i = 0; i < docs.length; i++){
+    try {
+      const rec = await Fotos.get(docs[i].id);
+      if (!rec || cur !== b) continue;
+      detailDocs[i] = new File([rec.data], pdfName(docs[i].name), {type:'application/pdf'});
+    } catch(e){}
+  }
   const imgs = $('dBody').querySelectorAll('.dp img');
   for (let i = 0; i < fotos.length; i++){
     try {
@@ -1200,7 +1312,9 @@ function belegText(b){
     b.preis != null && 'Preis: ' + CHF.format(b.preis),
     'Kaufdatum: ' + fmtD(b.kauf),
     'Garantie bis: ' + fmtD(b.ende) + ' (' + restText(b) + ')',
+    b.rueckgabe && 'Rückgabe bis: ' + fmtD(b.rueckgabe),
     b.serien && 'Seriennummer: ' + b.serien,
+    b.dokumente && b.dokumente.length && 'PDF-Dokumente: ' + b.dokumente.map(d => d.name).join(', '),
     b.notizen && 'Notizen: ' + b.notizen
   ].filter(Boolean).join('\n');
 }
@@ -1210,7 +1324,9 @@ async function shareCur(){
   const text = belegText(cur);
   const txt = new File([text], fileSafe(cur.name) + '.txt', {type:'text/plain'});
   const can = f => !!(f.length && navigator.share && navigator.canShare && navigator.canShare({files:f}));
-  const files = can(detailFiles.concat([txt])) ? detailFiles.concat([txt])
+  const media = detailFiles.concat(detailDocs.filter(Boolean));
+  const files = can(media.concat([txt])) ? media.concat([txt])
+              : can(media) ? media
               : can(detailFiles) ? detailFiles.slice()
               : can([txt]) ? [txt] : null;
   if (!files){
@@ -1221,15 +1337,30 @@ async function shareCur(){
   try { await navigator.share({files}); }
   catch(e){ if (e.name !== 'AbortError') toast('Teilen fehlgeschlagen: ' + e.message); }
 }
+/* PDF öffnen: auf dem iPhone über das Teilen-Menü (Vorschau, «In Dateien sichern»), sonst in neuem Tab. */
+async function openDoc(i){
+  const f = detailDocs[i];
+  if (!f){ toast('Dokument wird noch geladen oder fehlt.'); return; }
+  if (navigator.share && navigator.canShare && navigator.canShare({files:[f]})){
+    try { await navigator.share({files:[f]}); }
+    catch(e){ if (e.name !== 'AbortError') toast('Öffnen fehlgeschlagen: ' + e.message); }
+    return;
+  }
+  const u = URL.createObjectURL(f);
+  if (!window.open(u, '_blank')) download(f, f.name);
+  setTimeout(() => URL.revokeObjectURL(u), 60000);
+}
 async function deleteCur(){
   const b = cur; if (!b) return;
-  const n = (b.fotos || []).length;
-  if (!confirm('Beleg «' + b.name + '»' + (n ? ' mit ' + n + (n === 1 ? ' Foto' : ' Fotos') : '') + ' endgültig löschen?')) return;
+  const n = (b.fotos || []).length, nd = (b.dokumente || []).length;
+  const mit = [n ? n + (n === 1 ? ' Foto' : ' Fotos') : '', nd ? nd + ' PDF' : ''].filter(Boolean).join(' und ');
+  if (!confirm('Beleg «' + b.name + '»' + (mit ? ' mit ' + mit : '') + ' endgültig löschen?')) return;
   try {
     const next = belege.filter(x => x.id !== b.id);
     await Storage.set('belege', next);
     belege = next;
     for (const id of b.fotos || []){ try { await Fotos.del(id); } catch(e){} dropThumb(id); }
+    for (const d of b.dokumente || []){ try { await Fotos.del(d.id); } catch(e){} }
     closeDetail();
     render();
     toast('Beleg gelöscht');
@@ -1284,6 +1415,10 @@ function scopeList(){
 }
 const SCOPE_TXT = {alle:'alle', gueltig:'mit Garantie', bald:'Garantie läuft bald ab', abgelaufen:'Garantie abgelaufen'};
 
+/* Kleine Zusatzzeile unter der Bezeichnung in PDF und Druck. */
+function subZeile(b){
+  return [b.serien && 'SN ' + b.serien, b.rueckgabe && 'Rückgabe bis ' + fmtD(b.rueckgabe), b.dokumente && b.dokumente.length && b.dokumente.length + ' PDF'].filter(Boolean).join(' · ');
+}
 /* Druckdialog (Alternative für Computer). Auf dem iPhone in der Homescreen-App nicht zuverlässig. */
 async function exportPrint(){
   const list = scopeList();
@@ -1296,7 +1431,7 @@ async function exportPrint(){
     let h = '<h1>Kaufbelege (' + esc(SCOPE_TXT[$('exScope').value]) + ')</h1>' +
       '<p class="p-meta">Stand ' + fmtD(isoD(today())) + ', ' + list.length + (list.length === 1 ? ' Beleg' : ' Belege') + (sum ? ', Warenwert ' + CHF.format(sum) : '') + '</p>' +
       '<table class="p-tab"><thead><tr><th>Bezeichnung</th><th>Händler</th><th>Kaufdatum</th><th>Garantie bis</th><th>Status</th><th class="r">Preis</th></tr></thead><tbody>' +
-      list.map(b => '<tr><td>' + esc(b.name) + (b.serien ? '<br><small>SN ' + esc(b.serien) + '</small>' : '') + '</td><td>' + esc(b.haendler || '') + '</td><td>' + fmtD(b.kauf) + '</td><td>' + fmtD(b.ende) + '</td><td>' + esc(STATUS_TXT[status(b)]) + '</td><td class="r">' + (b.preis != null ? CHF.format(b.preis) : '') + '</td></tr>').join('') +
+      list.map(b => '<tr><td>' + esc(b.name) + (subZeile(b) ? '<br><small>' + esc(subZeile(b)) + '</small>' : '') + '</td><td>' + esc(b.haendler || '') + '</td><td>' + fmtD(b.kauf) + '</td><td>' + fmtD(b.ende) + '</td><td>' + esc(STATUS_TXT[status(b)]) + '</td><td class="r">' + (b.preis != null ? CHF.format(b.preis) : '') + '</td></tr>').join('') +
       '</tbody></table>';
     if (mitFotos){
       for (const b of list){
@@ -1456,7 +1591,7 @@ async function makePdf(list, scope, mitFotos){
   for (const b of list){
     const cells = [b.name, b.haendler || '', fmtD(b.kauf), fmtD(b.ende), STATUS_TXT[status(b)], b.preis != null ? CHF.format(b.preis) : '']
       .map((v, i) => pdfWrap(v, false, FS, cols[i].w - 2 * PX));
-    const sn = b.serien ? pdfWrap('SN ' + b.serien, false, 7.5, cols[0].w - 2 * PX) : [];
+    const sn = subZeile(b) ? pdfWrap(subZeile(b), false, 7.5, cols[0].w - 2 * PX) : [];
     const h = Math.max(cells[0].length * LH + sn.length * 7.5 * 1.3, ...cells.slice(1).map(l => l.length * LH)) + 2 * PY;
     if (y - h < M){ newPage(); head(); }
     cols.forEach((c, i) => block(cells[i], c.x + PX, y - PY, false, FS, 0, c.r, c.w - 2 * PX));
@@ -1540,8 +1675,9 @@ function csvCell(v){ v = v == null ? '' : String(v); return /[;"\n\r]/.test(v) ?
 async function exportCsv(){
   const list = scopeList();
   if (!list.length){ toast('Keine Belege in dieser Auswahl.'); return; }
-  const head = ['Bezeichnung','Händler','Kategorie','Preis CHF','Kaufdatum','Garantieende','Resttage','Status','Seriennummer','Notizen','Anzahl Fotos'];
-  const rows = list.map(b => [b.name, b.haendler, b.kategorie, b.preis != null ? b.preis.toFixed(2) : '', fmtD(b.kauf), fmtD(b.ende), daysLeft(b), STATUS_TXT[status(b)], b.serien, b.notizen, (b.fotos || []).length].map(csvCell).join(';'));
+  const head = ['Bezeichnung','Händler','Kategorie','Preis CHF','Kaufdatum','Garantieende','Resttage','Status','Seriennummer','Notizen','Anzahl Fotos','Rückgabe bis','Anzahl PDF'];
+  const rows = list.map(b => [b.name, b.haendler, b.kategorie, b.preis != null ? b.preis.toFixed(2) : '', fmtD(b.kauf), fmtD(b.ende), daysLeft(b), STATUS_TXT[status(b)], b.serien, b.notizen, (b.fotos || []).length,
+    b.rueckgabe ? fmtD(b.rueckgabe) : '', (b.dokumente || []).length].map(csvCell).join(';'));
   const blob = new Blob(['\uFEFF' + [head.join(';')].concat(rows).join('\r\n')], {type:'text/csv'});
   await deliver(blob, 'belege-' + $('exScope').value + '-' + isoD(today()) + '.csv');
 }
@@ -1555,7 +1691,7 @@ async function exportBackup(){
     const out = {
       app:'belege', format:1, version:APP_VERSION, exportiert:new Date().toISOString(),
       settings, listen, belege,
-      fotos: fotos.map(f => ({id:f.id, type:f.type, data:bufToB64(f.data), thumb:bufToB64(f.thumb)}))
+      fotos: fotos.map(f => Object.assign({id:f.id, type:f.type, data:bufToB64(f.data), thumb:f.thumb ? bufToB64(f.thumb) : null}, f.name ? {name:f.name} : {}))
     };
     blob = new Blob([JSON.stringify(out)], {type:'application/json'});
   } catch(e){ busy(false); toast('Backup fehlgeschlagen: ' + e.message); return; }
@@ -1582,9 +1718,9 @@ async function importBackup(file){
     '\n\nDie aktuellen Daten (' + belege.length + ' Belege) werden vollständig ersetzt.')) return;
   busy(true, 'Backup wird geladen …');
   try {
-    const recs = data.fotos.map(f => ({id:f.id, type:f.type || 'image/jpeg', data:b64ToBuf(f.data), thumb:b64ToBuf(f.thumb)}));
+    const recs = data.fotos.map(f => Object.assign({id:f.id, type:f.type || 'image/jpeg', data:b64ToBuf(f.data), thumb:f.thumb ? b64ToBuf(f.thumb) : null}, f.name ? {name:f.name} : {}));
     await tx('fotos', 'readwrite', s => { s.clear(); recs.forEach(r => s.put(r)); });
-    const neu = gueltig.map(b => { const x = Object.assign({fotos:[]}, b); if (!Array.isArray(x.fotos)) x.fotos = []; return x; });
+    const neu = gueltig.map(normBeleg);
     await Storage.set('belege', neu);
     belege = neu;
     if (data.settings && typeof data.settings === 'object') settings = normSettings(Object.assign(settings, data.settings));
@@ -1608,12 +1744,14 @@ function startNotice(prevOpen){
   if (meta.lastNotice === heute) return;
   const bald = listFor('bald').sort(CMP.ende_asc);
   const neuAbgelaufen = prevOpen ? belege.filter(b => b.ende >= prevOpen && b.ende < heute).sort(CMP.ende_asc) : [];
-  if (!bald.length && !neuAbgelaufen.length) return;
+  const rueck = belege.filter(retBald).sort((a, b) => a.rueckgabe.localeCompare(b.rueckgabe));
+  if (!bald.length && !neuAbgelaufen.length && !rueck.length) return;
   let h = '';
-  if (bald.length) h += '<p>Innerhalb von ' + settings.vorlauf + ' Tagen läuft ab:</p><ul>' + bald.map(b => '<li><strong>' + esc(b.name) + '</strong>, ' + esc(restText(b)) + '</li>').join('') + '</ul>';
+  if (rueck.length) h += '<p>Rückgabefrist endet bald:</p><ul>' + rueck.map(b => '<li><strong>' + esc(b.name) + '</strong>, bis ' + fmtD(b.rueckgabe) + ' (' + esc(retText(b).replace('Rückgabe ', '')) + ')</li>').join('') + '</ul>';
+  if (bald.length) h += '<p>Garantie läuft bald ab:</p><ul>' + bald.map(b => '<li><strong>' + esc(b.name) + '</strong>, ' + esc(restText(b)) + '</li>').join('') + '</ul>';
   if (neuAbgelaufen.length) h += '<p>Seit dem letzten Öffnen abgelaufen:</p><ul>' + neuAbgelaufen.map(b => '<li><strong>' + esc(b.name) + '</strong>, am ' + fmtD(b.ende) + '</li>').join('') + '</ul>';
   $('noticeBody').innerHTML = h;
-  $('btnNoticeShow').dataset.go = bald.length ? 'bald' : 'abgelaufen';
+  $('btnNoticeShow').dataset.go = bald.length ? 'bald' : neuAbgelaufen.length ? 'abgelaufen' : 'gueltig';
   $('noticeDlg').hidden = false;
   meta.lastNotice = heute;
 }
@@ -1671,7 +1809,42 @@ function bind(){
     const kauf = $('fKauf').value;
     if (kauf && form.years) $('fEnde').value = addYears(kauf, form.years);
     else form.years = matchYears(kauf, $('fEnde').value);
+    if (kauf && form.ret) $('fRueck').value = addDays(kauf, form.ret);
+    else form.ret = matchRet(kauf, $('fRueck').value);
     markYears();
+    markRet();
+  });
+  $('quickRet').addEventListener('click', e => {
+    const b = e.target.closest('[data-days]'); if (!b || !form) return;
+    const n = Number(b.dataset.days), kauf = $('fKauf').value;
+    if (n && !kauf){ toast('Zuerst Kaufdatum wählen.'); return; }
+    form.ret = n;
+    $('fRueck').value = n ? addDays(kauf, n) : '';
+    markRet();
+  });
+  $('fRueck').addEventListener('change', () => { if (!form) return; form.ret = matchRet($('fKauf').value, $('fRueck').value); markRet(); });
+  $('fDocInput').addEventListener('change', async e => {
+    const files = [...e.target.files]; e.target.value = '';
+    if (!files.length || !form) return;
+    busy(true, files.length > 1 ? 'Dokumente werden gelesen …' : 'Dokument wird gelesen …');
+    for (const f of files){
+      try {
+        if (f.size > 25 * 1048576){ toast('«' + f.name + '» ist grösser als 25 MB.'); continue; }
+        const buf = await blobToBuf(f);
+        const k = new Uint8Array(buf, 0, Math.min(1024, buf.byteLength));
+        const kopf = String.fromCharCode.apply(null, k);
+        if (kopf.indexOf('%PDF-') < 0){ toast('«' + f.name + '» ist keine PDF-Datei.'); continue; }
+        form.docs.push({id:uid(), isNew:true, name:pdfName(f.name), groesse:buf.byteLength, buf});
+      } catch(err){ toast('Dokument konnte nicht gelesen werden: ' + err.message); }
+    }
+    busy(false);
+    renderFormDocs();
+  });
+  $('docList').addEventListener('click', e => {
+    const b = e.target.closest('[data-i]'); if (!b || !form) return;
+    const d = form.docs.splice(Number(b.dataset.i), 1)[0];
+    if (d && !d.isNew) form.removedDocs.push(d.id);
+    renderFormDocs();
   });
   $('fEnde').addEventListener('change', () => { if (!form) return; form.years = matchYears($('fKauf').value, $('fEnde').value); markYears(); });
 
@@ -1680,7 +1853,10 @@ function bind(){
   $('btnEdit').addEventListener('click', () => { const b = cur; if (!b) return; closeDetail(); openForm(b); });
   $('btnShare').addEventListener('click', shareCur);
   $('btnDelete').addEventListener('click', deleteCur);
-  $('dBody').addEventListener('click', e => { const p = e.target.closest('.dp'); if (p) openViewer(detailURLs[Number(p.dataset.i)]); });
+  $('dBody').addEventListener('click', e => {
+    const p = e.target.closest('.dp'); if (p){ openViewer(detailURLs[Number(p.dataset.i)]); return; }
+    const d = e.target.closest('[data-doc]'); if (d) openDoc(Number(d.dataset.doc));
+  });
 
   // Vollbild
   $('btnViewerClose').addEventListener('click', () => { $('viewer').hidden = true; $('viewerImg').removeAttribute('src'); });
@@ -1726,7 +1902,7 @@ async function init(){
   bind();
   try {
     const b = await Storage.get('belege');
-    belege = Array.isArray(b) ? b.map(x => Object.assign({fotos:[]}, x)) : [];
+    belege = Array.isArray(b) ? b.filter(x => x && typeof x === 'object').map(normBeleg) : [];
     settings = normSettings(Object.assign(settings, (await Storage.get('settings')) || {}));
     const l = await Storage.get('listen');
     if (l && Array.isArray(l.haendler) && Array.isArray(l.kategorie)){ listen = l; normListen(); }

@@ -5,7 +5,7 @@
 - **Zielgerät:** iPhone des Nutzers (iOS 27.2.1, Stand 12.2026), als Homescreen-App (PWA, `display: standalone`, Hochformat).
 - **Hosting:** GitHub Pages aus dem öffentlichen Repository `MOTDF2/Belege` (Branch `main`, Root): https://motdf2.github.io/Belege/
 - **Daten:** nur lokal auf dem Gerät (IndexedDB), offline nutzbar, kein Login, keine Cloud, kein Server.
-- **Aktuelle Version:** 1.2.0 (Service-Worker-Cache `belege-v5`).
+- **Aktuelle Version:** 1.3.0 (Service-Worker-Cache `belege-v6`).
 
 ## Sprache und Stil
 - Deutsch, Schweizer Schreibweise (ss statt ß), D-A-CH-Sprachgebrauch.
@@ -79,7 +79,10 @@ Es gibt keinen Build-Schritt, keine Bibliotheken und keine Tests im Repository.
 | `notizen` | String | |
 | `kauf` | String `YYYY-MM-DD` | Pflicht |
 | `ende` | String `YYYY-MM-DD` | Pflicht, ≥ `kauf` |
+| `rueckgabe` | String `YYYY-MM-DD` oder `''` | Rückgabefrist (ab 1.3.0), ≥ `kauf` |
+| `vorlauf` | Number 0–365 oder `null` | Hinweis-Tage pro Beleg (ab 1.3.0), `null` = Standard aus `settings.vorlauf` |
 | `fotos` | Array von Foto-IDs | Reihenfolge = Anzeige, erstes Foto = Vorschaubild |
+| `dokumente` | Array von `{ id, name, groesse }` | PDF-Dokumente (ab 1.3.0), Daten im Store `fotos`, `groesse` in Byte |
 | `erstellt`, `geaendert` | ISO-Zeitstempel | |
 
 ### settings
@@ -96,16 +99,17 @@ Es gibt keinen Build-Schritt, keine Bibliotheken und keine Tests im Repository.
 - `data`: lange Seite max. 1600 px, JPEG-Qualität 0,82.
 - `thumb`: lange Seite max. 240 px, JPEG-Qualität 0,72.
 - Transparente Bereiche werden weiss gefüllt.
+- **PDF-Dokumente** liegen im selben Store: `{ id, type: 'application/pdf', name, data: ArrayBuffer, thumb: null }`. Max. 25 MB pro Datei, Prüfung auf `%PDF-` im Dateikopf. Kein Vorschaubild (ohne Bibliothek nicht machbar); in der Liste steht «PDF» als Platzhalter, wenn ein Beleg Dokumente, aber keine Fotos hat.
 
 ### Backup-Datei (JSON)
-- **Struktur:** `{ app: 'belege', format: 1, version, exportiert (ISO), settings, listen, belege, fotos: [{ id, type, data (Base64), thumb (Base64) }] }`
+- **Struktur:** `{ app: 'belege', format: 1, version, exportiert (ISO), settings, listen, belege, fotos: [{ id, type, data (Base64), thumb (Base64 oder null), name? }] }`. PDF-Dokumente sind in `fotos` enthalten (`type: 'application/pdf'`, `thumb: null`, mit `name`).
 - **Gültig nur mit:** `app === 'belege'` und Arrays `belege` und `fotos`.
 - **Unvollständige Belege** (ohne `id`, `name`, `kauf` oder `ende` im Format `YYYY-MM-DD`) werden beim Import übersprungen; die Rückfrage nennt ihre Anzahl. Enthält das Backup Belege, aber keinen gültigen, bricht der Import ab.
 - **Import ersetzt alles:** Der Foto-Store wird geleert, belege, settings und listen werden überschrieben. Vorher fragt die App per Rückfrage nach.
 
 ### Abwärtskompatibilität (Pflicht)
 - Bestehende Daten und alle früheren Backups müssen weiter laden.
-- Beim Laden bekommt jeder Beleg mindestens `fotos: []`: `Object.assign({fotos:[]}, b)`.
+- Beim Laden und beim Import läuft jeder Beleg durch `normBeleg()`: Standardwerte `fotos: []`, `dokumente: []`, `rueckgabe: ''`, `vorlauf: null`, ungültige Werte werden korrigiert.
 - **Backup ohne `listen` (vor 1.1.0):** Die Listen werden aus den Belegen plus `KAT_VORSCHLAEGE` aufgebaut.
 - **Erster Start ohne `listen` im Speicher:** Die Listen werden aus den bestehenden Belegen aufgebaut (Kategorien zusätzlich mit den Vorschlägen) und gespeichert.
 - **Neue Felder:** immer mit Standardwert ergänzen, nie voraussetzen.
@@ -119,13 +123,15 @@ Es gibt keinen Build-Schritt, keine Bibliotheken und keine Tests im Repository.
   | Resttage | Status |
   |---|---|
   | < 0 | abgelaufen |
-  | 0 bis `vorlauf` | läuft bald ab |
-  | > `vorlauf` | gültig |
+  | 0 bis Vorlauf | läuft bald ab |
+  | > Vorlauf | gültig |
+
+- **Vorlauf:** `b.vorlauf`, falls gesetzt, sonst `settings.vorlauf` (`vorlaufVon(b)`).
 
 - Der Tag des Garantieendes zählt noch als gültig («läuft heute ab»).
 - **Ansichten:**
   - «Mit Garantie» enthält alle Belege mit Resttage ≥ 0, also inkl. «läuft bald ab».
-  - «Läuft bald ab» enthält 0 bis `vorlauf`.
+  - «Läuft bald ab» enthält 0 bis Vorlauf des Belegs.
   - «Abgelaufen» enthält < 0.
 - **Restzeit-Text:**
   - bis 60 Tage in Tagen,
@@ -133,6 +139,12 @@ Es gibt keinen Build-Schritt, keine Bibliotheken und keine Tests im Repository.
   - ab 24 Monaten als «J. + Mt.».
   - Sonderfälle: «läuft heute ab», «noch 1 Tag», «seit gestern abgelaufen».
 - **Fortschrittsbalken:** zeigt den verbleibenden Anteil `(ende − heute) / (ende − kauf)`, begrenzt auf 0–1.
+
+### Rückgabefrist (ab 1.3.0)
+- Optionales Datum `rueckgabe`. Offen, solange heute ≤ `rueckgabe` (der letzte Tag zählt noch).
+- Beeinflusst den Garantiestatus nicht.
+- **Anzeige:** in der Liste «Rückgabe noch N Tage», solange offen; in der Detailansicht als Zeile «Rückgabe bis».
+- **Hinweis:** Endet die Frist in höchstens `RUECK_TAGE = 7` Tagen, erscheint sie im Start-Hinweis und als Banner in «Mit Garantie».
 
 ### Erfassen und Bearbeiten
 - **Pflichtfelder:** Bezeichnung, Kaufdatum, Garantieende.
@@ -142,6 +154,9 @@ Es gibt keinen Build-Schritt, keine Bibliotheken und keine Tests im Repository.
 - **Schnellwahl 1, 2, 3 oder 5 Jahre:** Ende = Kaufdatum + n Jahre, gleiches Datum. 29.02. wird in einem Nicht-Schaltjahr zu 28.02.
   - Bei aktiver Schnellwahl rechnet eine Änderung des Kaufdatums das Ende neu.
   - Ein manuell geändertes Ende aktiviert die passende Schnellwahl oder keine.
+- **Rückgabefrist:** Schnellwahl «keine», 14 oder 30 Tage ab Kaufdatum; gleiche Logik wie bei der Garantie-Schnellwahl. Rückgabe vor dem Kaufdatum ist ein Fehler.
+- **Hinweis Tage vor Garantieende:** leer = Standard (Platzhalter zeigt ihn), sonst ganze Zahl 0–365.
+- **PDF-Dokumente:** mehrere pro Beleg, gleiche Regeln wie bei Fotos (erst beim Sichern speichern, entfernte erst nach erfolgreichem Sichern löschen, beim Löschen des Belegs mitlöschen).
 - **Preis:** Eingabe mit Komma oder Punkt. Apostroph und Leerzeichen werden entfernt. Erlaubt ist nur eine Zahl ≥ 0.
 - **Fotos:** mehrere pro Beleg.
   - Neue Fotos werden erst beim Sichern gespeichert.
@@ -162,7 +177,7 @@ Es gibt keinen Build-Schritt, keine Bibliotheken und keine Tests im Repository.
 - **Kategorie-Vorschläge** (`KAT_VORSCHLAEGE`): Elektronik, Computer & Handy, Haushalt, Küche, Werkzeug, Garten, Möbel, Sport & Freizeit, Kleidung, Fahrzeug, Sonstiges.
 
 ### Liste, Suche, Sortierung
-- **Suche:** enthält-Suche ohne Rücksicht auf Gross-/Kleinschreibung in Bezeichnung, Händler, Kategorie, Seriennummer und Notizen.
+- **Suche:** enthält-Suche ohne Rücksicht auf Gross-/Kleinschreibung in Bezeichnung, Händler, Kategorie, Seriennummer, Notizen und Namen der PDF-Dokumente.
 - **Sortierung:** wird pro Ansicht gemerkt, nur während der Sitzung.
   - Standard: Garantieende aufsteigend, bei «Abgelaufen» absteigend.
   - «Teuerste zuerst»: Belege ohne Preis stehen am Schluss.
@@ -171,9 +186,10 @@ Es gibt keinen Build-Schritt, keine Bibliotheken und keine Tests im Repository.
 
 ### Hinweise (keine Push-Benachrichtigung)
 - **Start-Hinweis:** höchstens einmal pro Tag (`meta.lastNotice`).
-  - Er listet die Belege, die innerhalb von `vorlauf` ablaufen, und die seit dem letzten Öffnen abgelaufenen: `ende ≥ lastOpen` und `ende < heute`.
+  - Er listet Rückgabefristen, die in höchstens 7 Tagen enden, die Belege, die innerhalb ihres Vorlaufs ablaufen, und die seit dem letzten Öffnen abgelaufenen: `ende ≥ lastOpen` und `ende < heute`.
   - Beim allerersten Start gibt es keine «seit letztem Öffnen»-Liste.
 - **Banner in «Mit Garantie»:**
+  - Rückgabefristen, die in höchstens 7 Tagen enden (mit Namen und Datum).
   - Anzahl Belege, die bald ablaufen.
   - Backup-Erinnerung, wenn Belege vorhanden sind und noch kein Backup existiert oder das letzte Backup ≥ `backupTage` alt ist.
 - `lastBackup` wird erst gesetzt, wenn die Datei erfolgreich geteilt oder heruntergeladen wurde (nicht bei Abbruch).
@@ -182,20 +198,21 @@ Es gibt keinen Build-Schritt, keine Bibliotheken und keine Tests im Repository.
 - **Auswahl:** alle, mit Garantie, läuft bald ab, abgelaufen. Immer sortiert nach Garantieende aufsteigend.
 - **PDF-Datei** (Knopf «PDF erstellen», ab 1.2.0): eigener Generator ohne Bibliothek (`makePdf()` → `pdfFile()`), Ausgabe über `deliver`.
   - A4, Rand 14 mm, Fusszeile mit Titel, Stand und «Seite x von y».
-  - Inhalt: Titel, Tabelle (Kopf wiederholt sich pro Seite), optional pro Beleg ein Abschnitt mit Fotos (Häkchen «Fotos ins PDF übernehmen»), Fotos max. 85 × 120 mm, zwei pro Reihe.
+  - Inhalt: Titel, Tabelle (Kopf wiederholt sich pro Seite; Zusatzzeile unter der Bezeichnung über `subZeile()`: Seriennummer, Rückgabe bis, Anzahl PDF), optional pro Beleg ein Abschnitt mit Fotos (Häkchen «Fotos ins PDF übernehmen»), Fotos max. 85 × 120 mm, zwei pro Reihe.
   - Schrift: PDF-Standardschriften Helvetica/Helvetica-Bold mit WinAnsi-Codierung, Breitentabelle `PDF_W`. Nicht darstellbare Zeichen (z. B. Emoji, ✓) werden zu «?».
   - Fotos werden als JPEG direkt eingebettet (`DCTDecode`), Grösse aus dem JPEG-Kopf (`jpegInfo()`).
   - Dateiname: `belege-<auswahl>-<YYYY-MM-DD>.pdf`.
 - **Druckdialog** (Knopf «Über Druckdialog drucken», Alternative für Computer): `window.print()`, Bereich `#printArea`, gleicher Inhalt per CSS `@media print`.
 - **CSV:**
   - Format: Semikolon, BOM `﻿`, CRLF, Datum TT.MM.JJJJ, Preis mit Punkt und 2 Nachkommastellen.
-  - Spalten: Bezeichnung, Händler, Kategorie, Preis CHF, Kaufdatum, Garantieende, Resttage, Status, Seriennummer, Notizen, Anzahl Fotos.
+  - Spalten: Bezeichnung, Händler, Kategorie, Preis CHF, Kaufdatum, Garantieende, Resttage, Status, Seriennummer, Notizen, Anzahl Fotos, Rückgabe bis, Anzahl PDF (die letzten zwei ab 1.3.0, hinten angehängt).
   - Dateiname: `belege-<auswahl>-<YYYY-MM-DD>.csv`.
 - **Backup:** `belege-backup-<YYYY-MM-DD>.json`.
 - **Datei ausgeben** (`deliver`): Teilen-Menü mit Datei, wenn `navigator.canShare({files})` es erlaubt, sonst Download.
   - Bei `NotAllowedError` (Tipp-Geste abgelaufen) erscheint der Dialog «Datei bereit» mit einem zweiten Tipp.
-- **Einzelbeleg teilen:** Fotos als JPEG plus eine Datei `<Name>.txt` mit allen Feldern (`belegText()`).
-  - Fallback 1: nur Fotos oder nur die `.txt`-Datei, je nachdem, was `canShare` erlaubt.
+- **Einzelbeleg teilen:** Fotos als JPEG, PDF-Dokumente plus eine Datei `<Name>.txt` mit allen Feldern (`belegText()`).
+  - Fallback 1: Fotos und PDF, nur Fotos oder nur die `.txt`-Datei, je nachdem, was `canShare` erlaubt.
+- **PDF-Dokument öffnen** (Detailansicht, «Öffnen»): Teilen-Menü mit der Datei (Vorschau, «In Dateien sichern»), sonst neues Fenster bzw. Download. Die Dateien werden beim Öffnen der Detailansicht vorgeladen (`detailDocs`), damit `share()` direkt im Tipp-Handler läuft.
   - Fallback 2: Ohne Teilen-Funktion werden die Daten in die Zwischenablage kopiert.
 
 ## Technische Grundregeln
@@ -239,10 +256,14 @@ Es gibt keinen Build-Schritt, keine Bibliotheken und keine Tests im Repository.
 - **Druckdialog (`window.print()`) funktioniert in der Homescreen-App auf dem iPhone nicht** (Rückmeldung 01.12.2026, iOS 27.2.1). Ursache nicht geklärt. Seit 1.2.0 erzeugt die App die PDF-Datei selbst; der Druckdialog bleibt als Alternative.
 - **Keine echte Benachrichtigung bei geschlossener App:** Entscheid «nur In-App-Hinweis». Push braucht einen Server, Kalender-Export (.ics) wurde abgelehnt.
 - Keine Synchronisation zwischen Geräten. Datensicherung nur über das JSON-Backup.
-- Nur Fotos als Belege, keine PDF-Dateien.
 - Rückfragen nutzen native `confirm()`-Dialoge.
 - **Auf dem iPhone bestätigt** (bis 1.1.1): Tastatur- und Breiten-Fix, Auswahlliste bei offener Tastatur, Teilen nur mit Dateien inkl. `.txt`, Service Worker mit `no-store`, Foto-Vollbild, Zoom-Sperre.
 - **In 1.2.0 geänderte Punkte, auf dem iPhone noch nicht geprüft:**
   - PDF-Datei über das Teilen-Menü (inkl. Fotos, Anzeige in «Dateien»),
   - Backup-Import mit Prüfung und begrenzten Einstellungen,
   - Kategorie-Filter ohne Gross-/Kleinschreibung.
+- **In 1.3.0 neu, auf dem iPhone noch nicht geprüft:**
+  - PDF auswählen (Dateiauswahl aus «Dateien»/Mail-Anhängen),
+  - PDF-Dokument «Öffnen» über das Teilen-Menü,
+  - Datumsfeld «Rückgabe möglich bis» leer lassen bzw. leeren.
+- **Offen aus dem App-Vergleich (06.12.2026):** Foto drehen/zuschneiden, Standort/Raum mit Versicherungs-PDF. Abgelehnt bzw. nicht empfohlen: OCR, Erinnerung bei geschlossener App, Sync.
