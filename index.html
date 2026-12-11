@@ -299,6 +299,26 @@ body.kbd #appFooter{display:none}
 #viewerImg{max-width:100%; max-height:100%; display:block}
 #viewer.zoom .vwrap{display:block; height:auto}
 #viewer.zoom #viewerImg{max-width:none; max-height:none; width:220%}
+/* PDF-Ansicht */
+#pdfView{
+  position:fixed; top:0; left:0; right:0; bottom:0; z-index:72; background:#525659;
+  display:flex; flex-direction:column;
+}
+.pv-head{
+  flex:none; display:flex; align-items:center; min-height:52px; background:var(--surface); border-bottom:1px solid var(--line);
+  padding:env(safe-area-inset-top) calc(8px + env(safe-area-inset-right)) 0 calc(8px + env(safe-area-inset-left));
+}
+.pv-head h2{flex:1; min-width:0; margin:0; font-size:16px; text-align:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+#pvPages{flex:1; min-height:0; overflow:auto; -webkit-overflow-scrolling:touch; overscroll-behavior:contain; padding:10px 0}
+.pv-page{display:block; margin:0 auto 10px; background:#fff; box-shadow:0 1px 4px rgba(0,0,0,.4)}
+.pv-msg{color:#fff; text-align:center; padding:40px 20px; margin:0; font-size:15px}
+.pv-foot{
+  flex:none; display:flex; align-items:center; justify-content:center; gap:16px;
+  background:var(--surface); border-top:1px solid var(--line); padding:6px 0 calc(6px + env(safe-area-inset-bottom));
+}
+.pv-foot button{width:52px; height:40px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--ink); font-size:22px; padding:0}
+.pv-foot button:disabled{opacity:.4}
+.pv-foot span{min-width:130px; text-align:center; font-size:14px; color:var(--muted); font-variant-numeric:tabular-nums}
 #btnViewerClose{
   position:fixed; z-index:71; top:calc(10px + env(safe-area-inset-top)); right:calc(12px + env(safe-area-inset-right));
   border:0; border-radius:999px; background:rgba(255,255,255,.9); color:#000; font-weight:600; padding:8px 14px;
@@ -559,6 +579,21 @@ body.kbd #appFooter{display:none}
   <div class="vhint">Tippen zum Vergrössern</div>
 </div>
 
+<!-- PDF-Ansicht (pdf.js, lokal in pdfjs/) -->
+<div id="pdfView" hidden role="dialog" aria-modal="true" aria-labelledby="pvTitle">
+  <div class="pv-head">
+    <button id="btnPvClose" class="link l" type="button">Schliessen</button>
+    <h2 id="pvTitle">PDF</h2>
+    <button id="btnPvShare" class="link r" type="button">Teilen</button>
+  </div>
+  <div id="pvPages"></div>
+  <div class="pv-foot">
+    <button id="btnPvOut" type="button" aria-label="Verkleinern">−</button>
+    <span id="pvInfo"></span>
+    <button id="btnPvIn" type="button" aria-label="Vergrössern">+</button>
+  </div>
+</div>
+
 <!-- Hinweis beim Start -->
 <div id="noticeDlg" class="dlg" hidden role="dialog" aria-modal="true">
   <div class="dlg-box">
@@ -585,7 +620,7 @@ body.kbd #appFooter{display:none}
 
 <script>
 'use strict';
-const APP_VERSION = '1.3.0';
+const APP_VERSION = '1.4.0';
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const CHF = new Intl.NumberFormat('de-CH', {style:'currency', currency:'CHF'});
@@ -1337,13 +1372,116 @@ async function shareCur(){
   try { await navigator.share({files}); }
   catch(e){ if (e.name !== 'AbortError') toast('Teilen fehlgeschlagen: ' + e.message); }
 }
-/* PDF öffnen: auf dem iPhone über das Teilen-Menü (Vorschau, «In Dateien sichern»), sonst in neuem Tab. */
+/* ================= PDF-Ansicht (pdf.js, lokal in pdfjs/, erst bei Bedarf geladen) ================= */
+let pdfjsLib = null, pv = null;
+const PV_ZOOM = [1, 1.5, 2, 3];
+async function loadPdfjs(){
+  if (!pdfjsLib){
+    const lib = await import(new URL('pdfjs/pdf.min.js', document.baseURI).href);
+    lib.GlobalWorkerOptions.workerSrc = new URL('pdfjs/pdf.worker.min.js', document.baseURI).href;
+    pdfjsLib = lib;
+  }
+  return pdfjsLib;
+}
+function pvMsg(t){ $('pvPages').innerHTML = '<p class="pv-msg">' + t + '</p>'; }
+function pvZoomButtons(){
+  $('btnPvOut').disabled = !pv || !pv.doc || pv.z === 0;
+  $('btnPvIn').disabled = !pv || !pv.doc || pv.z === PV_ZOOM.length - 1;
+}
 async function openDoc(i){
   const f = detailDocs[i];
   if (!f){ toast('Dokument wird noch geladen oder fehlt.'); return; }
+  pv = {file:f, doc:null, z:0, pages:[], token:{}, obs:null};
+  $('pvTitle').textContent = f.name;
+  $('pvInfo').textContent = '';
+  pvMsg('PDF wird geladen …');
+  pvZoomButtons();
+  $('pdfView').hidden = false;
+  const mine = pv;
+  try {
+    const lib = await loadPdfjs();
+    const doc = await lib.getDocument({data: new Uint8Array(await blobToBuf(f)), isEvalSupported:false}).promise;
+    if (pv !== mine){ doc.destroy(); return; }
+    pv.doc = doc;
+    await pvLayout(0);
+  } catch(e){
+    if (pv !== mine) return;
+    const pw = e && e.name === 'PasswordException';
+    pvMsg((pw ? 'Das PDF ist mit einem Passwort geschützt.' : 'Das PDF konnte nicht angezeigt werden.') + '<br>Mit «Teilen» lässt es sich in einer anderen App öffnen.');
+  }
+  pvZoomButtons();
+}
+/* Seiten als Platzhalter anlegen, sichtbare Seiten rendern, weit entfernte wieder freigeben (Speicher auf dem iPhone). */
+async function pvLayout(rel){
+  const box = $('pvPages'), doc = pv.doc, token = pv.token = {};
+  pvFree();
+  box.innerHTML = '';
+  const baseW = Math.max(200, box.clientWidth - 20), zoom = PV_ZOOM[pv.z];
+  for (let n = 1; n <= doc.numPages; n++){
+    const page = await doc.getPage(n);
+    if (!pv || pv.token !== token) return;
+    const vp = page.getViewport({scale:1});
+    const cssW = baseW * zoom, cssH = cssW * vp.height / vp.width;
+    const c = document.createElement('canvas');
+    c.className = 'pv-page'; c.dataset.n = n - 1;
+    c.style.width = cssW + 'px'; c.style.height = cssH + 'px';
+    box.appendChild(c);
+    pv.pages.push({page, c, cssW, cssH, state:0});
+  }
+  box.scrollTop = rel * box.scrollHeight;
+  box.scrollLeft = 0;
+  $('pvInfo').textContent = doc.numPages + (doc.numPages === 1 ? ' Seite' : ' Seiten') + ' · ' + Math.round(zoom * 100) + ' %';
+  pv.obs = new IntersectionObserver(es => es.forEach(e => {
+    const p = pv && pv.pages[Number(e.target.dataset.n)]; if (!p) return;
+    if (e.isIntersecting) pvRender(p, token);
+    else if (p.state){ p.c.width = 0; p.c.height = 0; p.state = 0; }
+  }), {root:box, rootMargin:'600px 0px'});
+  pv.pages.forEach(p => pv.obs.observe(p.c));
+}
+async function pvRender(p, token){
+  if (p.state) return;
+  p.state = 1;
+  const dpr = Math.min(window.devicePixelRatio || 1, PV_ZOOM[pv.z] > 1 ? 2 : 3);
+  let w = p.cssW * dpr, h = p.cssH * dpr;
+  const max = 12e6; if (w * h > max){ const k = Math.sqrt(max / (w * h)); w *= k; h *= k; }
+  p.c.width = Math.floor(w); p.c.height = Math.floor(h);
+  const vp = p.page.getViewport({scale: p.c.width / p.page.getViewport({scale:1}).width});
+  try {
+    p.task = p.page.render({canvasContext: p.c.getContext('2d'), viewport: vp});
+    await p.task.promise;
+  } catch(e){ if (pv && pv.token === token && !(e && e.name === 'RenderingCancelledException')) p.state = 0; }
+}
+function pvFree(){
+  if (!pv) return;
+  if (pv.obs){ pv.obs.disconnect(); pv.obs = null; }
+  pv.pages.forEach(p => { if (p.task) try { p.task.cancel(); } catch(e){} p.c.width = 0; p.c.height = 0; });
+  pv.pages = [];
+}
+function pvZoom(d){
+  if (!pv || !pv.doc) return;
+  const z = Math.max(0, Math.min(PV_ZOOM.length - 1, pv.z + d));
+  if (z === pv.z) return;
+  const box = $('pvPages');
+  const rel = box.scrollHeight ? box.scrollTop / box.scrollHeight : 0;
+  pv.z = z;
+  pvLayout(rel).then(pvZoomButtons);
+  pvZoomButtons();
+}
+function closePdfView(){
+  if (!pv) return;
+  pv.token = {};
+  pvFree();
+  if (pv.doc) pv.doc.destroy();
+  pv = null;
+  $('pvPages').innerHTML = '';
+  $('pdfView').hidden = true;
+}
+/* PDF teilen: auf dem iPhone über das Teilen-Menü («In Dateien sichern», andere Apps), sonst in neuem Tab. */
+async function shareDoc(f){
+  if (!f) return;
   if (navigator.share && navigator.canShare && navigator.canShare({files:[f]})){
     try { await navigator.share({files:[f]}); }
-    catch(e){ if (e.name !== 'AbortError') toast('Öffnen fehlgeschlagen: ' + e.message); }
+    catch(e){ if (e.name !== 'AbortError') toast('Teilen fehlgeschlagen: ' + e.message); }
     return;
   }
   const u = URL.createObjectURL(f);
@@ -1861,6 +1999,12 @@ function bind(){
   // Vollbild
   $('btnViewerClose').addEventListener('click', () => { $('viewer').hidden = true; $('viewerImg').removeAttribute('src'); });
   $('viewerImg').addEventListener('click', () => $('viewer').classList.toggle('zoom'));
+
+  // PDF-Ansicht
+  $('btnPvClose').addEventListener('click', closePdfView);
+  $('btnPvShare').addEventListener('click', () => { if (pv) shareDoc(pv.file); });
+  $('btnPvIn').addEventListener('click', () => pvZoom(1));
+  $('btnPvOut').addEventListener('click', () => pvZoom(-1));
 
   // Dialoge
   $('btnNoticeOk').addEventListener('click', () => { $('noticeDlg').hidden = true; saveMeta(); });

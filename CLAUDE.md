@@ -5,7 +5,7 @@
 - **Zielgerät:** iPhone des Nutzers (iOS 27.2.1, Stand 12.2026), als Homescreen-App (PWA, `display: standalone`, Hochformat).
 - **Hosting:** GitHub Pages aus dem öffentlichen Repository `MOTDF2/Belege` (Branch `main`, Root): https://motdf2.github.io/Belege/
 - **Daten:** nur lokal auf dem Gerät (IndexedDB), offline nutzbar, kein Login, keine Cloud, kein Server.
-- **Aktuelle Version:** 1.3.0 (Service-Worker-Cache `belege-v6`).
+- **Aktuelle Version:** 1.4.0 (Service-Worker-Cache `belege-v7`).
 
 ## Sprache und Stil
 - Deutsch, Schweizer Schreibweise (ss statt ß), D-A-CH-Sprachgebrauch.
@@ -33,9 +33,10 @@
 | `sw.js` | Service Worker (Offline-Cache, Updates) |
 | `manifest.json` | PWA-Manifest: Name «Belege & Garantien», Kurzname «Belege», Icons, Farben |
 | `icon-192.png`, `icon-512.png` | App-Icon: weisser Kassenbon mit grünem Häkchen auf #1D5C86 (512 auch als `maskable`) |
+| `pdfjs/pdf.min.js`, `pdfjs/pdf.worker.min.js` | pdf.js 4.10.38 (Mozilla, Apache-2.0, Lizenz in `pdfjs/LICENSE`) für die PDF-Ansicht. Original-Endung `.mjs` in `.js` umbenannt, damit GitHub Pages sicher einen JavaScript-MIME-Typ liefert. Unverändert, nicht bearbeiten. |
 | `CLAUDE.md` | diese Datei |
 
-Es gibt keinen Build-Schritt, keine Bibliotheken und keine Tests im Repository.
+Es gibt keinen Build-Schritt und keine Tests im Repository. Einzige Bibliothek ist pdf.js (lokal, siehe oben).
 
 ## Pflicht bei jeder Änderung
 1. **Version erhöhen:** `const APP_VERSION` in `index.html`. Sie wird unten in der Ansicht «Export» angezeigt.
@@ -212,12 +213,18 @@ Es gibt keinen Build-Schritt, keine Bibliotheken und keine Tests im Repository.
   - Bei `NotAllowedError` (Tipp-Geste abgelaufen) erscheint der Dialog «Datei bereit» mit einem zweiten Tipp.
 - **Einzelbeleg teilen:** Fotos als JPEG, PDF-Dokumente plus eine Datei `<Name>.txt` mit allen Feldern (`belegText()`).
   - Fallback 1: Fotos und PDF, nur Fotos oder nur die `.txt`-Datei, je nachdem, was `canShare` erlaubt.
-- **PDF-Dokument öffnen** (Detailansicht, «Öffnen»): Teilen-Menü mit der Datei (Vorschau, «In Dateien sichern»), sonst neues Fenster bzw. Download. Die Dateien werden beim Öffnen der Detailansicht vorgeladen (`detailDocs`), damit `share()` direkt im Tipp-Handler läuft.
+- **PDF-Dokument ansehen** (ab 1.4.0, Detailansicht, «Öffnen»): Vollbild-Ansicht `#pdfView` in der App mit pdf.js (`openDoc()`).
+  - pdf.js wird erst beim ersten Öffnen per `import()` geladen (`loadPdfjs()`), Worker `pdfjs/pdf.worker.min.js`, `isEvalSupported: false`.
+  - Alle Seiten untereinander, Breite = Bildschirmbreite; Zoom über −/+ (100, 150, 200, 300 %), keine Fingerzoom-Geste (global gesperrt).
+  - Nur sichtbare Seiten (± 600 px) werden gerendert, weit entfernte wieder freigegeben (`IntersectionObserver`). Pixel pro Seite max. 12 Mio., Pixeldichte max. 3 (bei Zoom max. 2), wegen der Canvas-Grenzen auf dem iPhone.
+  - Passwortgeschützte oder defekte PDFs: Meldung in der Ansicht, «Teilen» bleibt möglich.
+  - «Teilen» in der Ansicht (`shareDoc()`): Teilen-Menü mit der Datei, sonst neues Fenster bzw. Download. Die Dateien werden beim Öffnen der Detailansicht vorgeladen (`detailDocs`), damit `share()` direkt im Tipp-Handler läuft.
+  - Ohne mitgelieferte Standardschriften/CMaps von pdf.js: Nicht eingebettete Schriften werden durch Systemschriften ersetzt; asiatische Schriften ohne Einbettung können fehlen.
   - Fallback 2: Ohne Teilen-Funktion werden die Daten in die Zwischenablage kopiert.
 
 ## Technische Grundregeln
 - **Keine externen Abhängigkeiten über CDN:** keine Schriften, Bibliotheken oder Bilder von fremden Servern. Voraussetzung für den Offline-Betrieb.
-  - Falls je eine Bibliothek nötig ist: lokal ins Repository legen und in `CORE` in `sw.js` aufnehmen.
+  - Falls je eine Bibliothek nötig ist: lokal ins Repository legen und in `CORE` in `sw.js` aufnehmen (so umgesetzt für pdf.js in `pdfjs/`).
   - Ersatzlösungen: PDF über eigenen Generator (`makePdf()`), Diagramme als eigenes SVG/CSS, CSV statt Excel-Bibliothek.
 - Keine Schlüssel, Passwörter oder persönlichen Daten im Repository, denn es ist öffentlich.
 - **Speicher:** nur IndexedDB über die bestehenden Schichten `Storage` und `Fotos`. Kein `localStorage`.
@@ -227,7 +234,7 @@ Es gibt keinen Build-Schritt, keine Bibliotheken und keine Tests im Repository.
   - `index.html` und `manifest.json` network-first mit `cache: 'no-store'` (Timeout 4 s, danach Cache).
   - Umsetzung über `freshFetch(url)`: Holen per URL, weil sich Navigations-Requests nicht mit Optionen kopieren lassen.
   - Umgeleitete Antworten werden in eine saubere `Response` kopiert, weil Safari sie sonst verweigert.
-  - Icons cache-first.
+  - Icons und `pdfjs/` cache-first (ändern sich nur mit neuem `CACHE_NAME`); beide sind in `CORE` vorgeladen, damit die PDF-Ansicht offline funktioniert.
   - `skipWaiting()` und `clients.claim()`.
 - **Schrift:** Systemschrift-Stack `'Aptos','Segoe UI',system-ui,-apple-system,sans-serif`.
 - **Farben:** CSS-Variablen in `:root`, Dunkelmodus über `prefers-color-scheme: dark`.
@@ -264,6 +271,7 @@ Es gibt keinen Build-Schritt, keine Bibliotheken und keine Tests im Repository.
   - Kategorie-Filter ohne Gross-/Kleinschreibung.
 - **In 1.3.0 neu, auf dem iPhone noch nicht geprüft:**
   - PDF auswählen (Dateiauswahl aus «Dateien»/Mail-Anhängen),
-  - PDF-Dokument «Öffnen» über das Teilen-Menü,
+  - «Teilen» eines PDF-Dokuments,
   - Datumsfeld «Rückgabe möglich bis» leer lassen bzw. leeren.
+- **In 1.4.0 neu, auf dem iPhone noch nicht geprüft:** PDF-Ansicht in der App (Laden von pdf.js als Modul und Worker in der Homescreen-App, Darstellung, Zoom, Speicherverhalten bei grossen PDFs, offline).
 - **Offen aus dem App-Vergleich (06.12.2026):** Foto drehen/zuschneiden, Standort/Raum mit Versicherungs-PDF. Abgelehnt bzw. nicht empfohlen: OCR, Erinnerung bei geschlossener App, Sync.

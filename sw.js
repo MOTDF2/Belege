@@ -1,7 +1,7 @@
-/* Service Worker: index.html/manifest network-first mit cache: 'no-store', Icons cache-first.
+/* Service Worker: index.html/manifest network-first mit cache: 'no-store', Icons und pdf.js cache-first.
    Bei JEDER Auslieferung CACHE_NAME hochzählen. */
-const CACHE_NAME = 'belege-v6';
-const CORE = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
+const CACHE_NAME = 'belege-v7';
+const CORE = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './pdfjs/pdf.min.js', './pdfjs/pdf.worker.min.js'];
 
 self.addEventListener('install', e => {
   self.skipWaiting();
@@ -36,7 +36,8 @@ self.addEventListener('fetch', e => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  if (/\.png$/i.test(url.pathname)) {
+  /* Icons und pdf.js cache-first: ändern sich nur mit einem neuen CACHE_NAME. */
+  if (/\.png$/i.test(url.pathname) || /\/pdfjs\//.test(url.pathname)) {
     e.respondWith(
       caches.match(req).then(hit => hit || fetch(req).then(res => {
         if (res.ok) { const cp = res.clone(); caches.open(CACHE_NAME).then(c => c.put(req, cp)); }
