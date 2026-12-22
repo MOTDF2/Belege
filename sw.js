@@ -1,11 +1,16 @@
 /* Service Worker: index.html/manifest network-first mit cache: 'no-store', Icons und pdf.js cache-first.
    Bei JEDER Auslieferung CACHE_NAME hochzählen. */
-const CACHE_NAME = 'belege-v7';
+const CACHE_NAME = 'belege-v8';
 const CORE = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './pdfjs/pdf.min.js', './pdfjs/pdf.worker.min.js'];
 
 self.addEventListener('install', e => {
-  self.skipWaiting();
-  e.waitUntil(caches.open(CACHE_NAME).then(c => c.addAll(CORE)).catch(() => {}));
+  /* Fehlt eine Datei, schlägt die Installation fehl: Der bisherige Service Worker und sein Cache bleiben aktiv.
+     Den Fehler deshalb nicht abfangen, sonst löscht activate den alten Cache ohne vollständigen Ersatz. */
+  e.waitUntil(
+    caches.open(CACHE_NAME)
+      .then(c => c.addAll(CORE.map(u => new Request(u, { cache: 'reload' }))))
+      .then(() => self.skipWaiting())
+  );
 });
 
 self.addEventListener('activate', e => {

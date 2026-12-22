@@ -100,7 +100,7 @@ body.kbd #appFooter{display:none}
   background:var(--soon-bg); color:var(--ink); border:1px solid transparent;
 }
 .banner.info{background:var(--accent-soft)}
-.banner p{margin:0; font-size:15px}
+.banner p{margin:0; font-size:15px; min-width:0; overflow-wrap:anywhere}
 .banner button{
   flex:none; border:0; background:var(--surface); color:var(--ink);
   border-radius:8px; padding:8px 12px; font-weight:600; font-size:14px;
@@ -155,6 +155,7 @@ body.kbd #appFooter{display:none}
 }
 .btn.primary{background:var(--accent); color:var(--accent-ink); border-color:var(--accent)}
 .btn.danger{color:var(--exp)}
+.btn:disabled{opacity:.5}
 .ver{text-align:center; color:var(--muted); font-size:13px; margin:18px 0}
 
 /* ---------- Sheets (Formular, Detail) ---------- */
@@ -275,7 +276,7 @@ body.kbd #appFooter{display:none}
 .hero.st-gueltig .big,.hero.st-gueltig .unit{color:var(--ok)}
 .hero.st-bald .big,.hero.st-bald .unit{color:var(--soon)}
 .hero.st-abgelaufen .big,.hero.st-abgelaufen .unit{color:var(--exp)}
-.dname{font-size:22px; margin:26px 2px 8px; line-height:1.25}
+.dname{overflow-wrap:anywhere; font-size:22px; margin:26px 2px 8px; line-height:1.25}
 .facts{margin:0; background:var(--surface); border:1px solid var(--line); border-radius:14px; overflow:hidden}
 .facts div{display:flex; justify-content:space-between; gap:16px; padding:11px 14px}
 .facts div + div{border-top:1px solid var(--line)}
@@ -336,7 +337,7 @@ body.kbd #appFooter{display:none}
 .dlg-box{background:var(--surface); border-radius:16px; padding:18px; width:100%; max-width:420px; max-height:100%; overflow:auto}
 .dlg-box h3{margin:0 0 8px; font-size:18px}
 .dlg-box ul{margin:8px 0; padding-left:18px}
-.dlg-box li{margin:4px 0}
+.dlg-box li{margin:4px 0; overflow-wrap:anywhere}
 .dlg-box .btn{margin:8px 0 0}
 #busy{z-index:90}
 #busy .dlg-box{text-align:center; max-width:280px}
@@ -620,7 +621,7 @@ body.kbd #appFooter{display:none}
 
 <script>
 'use strict';
-const APP_VERSION = '1.4.0';
+const APP_VERSION = '1.4.1';
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const CHF = new Intl.NumberFormat('de-CH', {style:'currency', currency:'CHF'});
@@ -676,6 +677,8 @@ let query = '', catF = '';
 const thumbURL = new Map();
 let form = null;
 let cur = null, detailURLs = [], detailFiles = [], detailDocs = [];
+let detailLauf = 0;      // zählt pro Öffnen/Schliessen hoch, veraltete Ladevorgänge brechen ab
+let bereit = false;      // Daten geladen (init)
 let printURLs = [];
 let readyAction = null;
 let listen = {haendler:[], kategorie:[]};
@@ -767,6 +770,7 @@ function openSheet(id){ const s = $(id); s.hidden = false; s.scrollTop = 0; docu
 function closeSheet(id){
   const s = $(id); s.hidden = true; s.style.top = ''; s.style.height = ''; s.style.bottom = '';
   if (!document.querySelector('.sheet:not([hidden])')){ document.body.classList.remove('locked'); window.scrollTo(0, window.scrollY); }
+  setTimeout(tagesCheck, 0);
 }
 /* iOS: Bei offener Tastatur schrumpft nur der sichtbare Bereich (visualViewport), nicht der Layout-Viewport.
    Das Sheet wird deshalb exakt auf den sichtbaren Bereich gelegt, damit es bis ganz oben und ganz unten scrollt. */
@@ -960,8 +964,8 @@ function backupFaellig(){
 function renderMore(){
   renderListEditor('haendler');
   renderListEditor('kategorie');
-  $('setVorlauf').value = settings.vorlauf;
-  $('setBackupTage').value = settings.backupTage;
+  // Laufende Eingabe nicht überschreiben (z. B. nach einem App-Wechsel).
+  [['setVorlauf', settings.vorlauf], ['setBackupTage', settings.backupTage]].forEach(([id, v]) => { if (document.activeElement !== $(id)) $(id).value = v; });
   $('lastBackupInfo').textContent = meta.lastBackup ? 'Letztes Backup: ' + fmtD(meta.lastBackup) + '.' : 'Noch kein Backup erstellt.';
   $('appVersion').textContent = 'Belege, Version ' + APP_VERSION;
   const info = $('storageInfo');
@@ -1072,7 +1076,7 @@ function renderListEditor(k){
   if (!listen[k].length){ ul.innerHTML = '<li class="lempty">Noch keine Einträge.</li>'; return; }
   ul.innerHTML = listen[k].map(v => {
     if (editing && editing.key === k && editing.v === v)
-      return '<li class="edit" data-v="' + esc(v) + '"><input type="text" value="' + esc(v) + '" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done" aria-label="' + LNAME[k] + ' umbenennen">' +
+      return '<li class="edit" data-v="' + esc(v) + '"><input type="text" value="' + esc(editing.text != null ? editing.text : v) + '" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done" aria-label="' + LNAME[k] + ' umbenennen">' +
         '<button type="button" class="ib ok" data-act="ok" aria-label="Sichern">' + ICO.ok + '</button>' +
         '<button type="button" class="ib" data-act="cancel" aria-label="Abbrechen">' + ICO.cancel + '</button></li>';
     const n = usage(k, v);
@@ -1081,7 +1085,7 @@ function renderListEditor(k){
       '<button type="button" class="ib del" data-act="del" aria-label="' + esc(v) + ' löschen">' + ICO.del + '</button></li>';
   }).join('');
   const ein = ul.querySelector('li.edit input');
-  if (ein){ ein.focus(); ein.select(); }
+  if (ein){ ein.focus(); if (editing.text == null) ein.select(); }
 }
 async function addEntry(k){
   const inp = $(k === 'haendler' ? 'addHaendler' : 'addKategorie');
@@ -1146,6 +1150,8 @@ function bindListEditors(){
       else if (act === 'ok') renameEntry(k, v, li.querySelector('input').value);
       else if (act === 'del') deleteEntry(k, v);
     });
+    // Getippten Text merken, damit er ein erneutes Rendern übersteht.
+    ul.addEventListener('input', e => { if (editing && editing.key === k && e.target.closest('li.edit')) editing.text = e.target.value; });
     ul.addEventListener('keydown', e => {
       if (e.target.tagName !== 'INPUT') return;
       const li = e.target.closest('li');
@@ -1197,7 +1203,18 @@ function openForm(b){
   renderFormDocs();
   markYears();
   markRet();
+  form.start = formStand();
   openSheet('sheetForm');
+}
+/* Stand aller Eingaben als Text, um ungesicherte Änderungen zu erkennen. */
+function formStand(){
+  return JSON.stringify(['fName','fHaendler','fPreis','fKategorie','fSerien','fNotizen','fKauf','fEnde','fRueck','fVorlauf'].map(id => $(id).value)
+    .concat(form.fotos.map(f => f.id), '|', form.docs.map(d => d.id)));
+}
+function cancelForm(){
+  if (form && formStand() !== form.start && !confirm('Eingaben verwerfen? Sie sind noch nicht gesichert.')) return;
+  discardForm();
+  closeSheet('sheetForm');
 }
 function renderFormFotos(){
   const g = $('photoGrid');
@@ -1280,13 +1297,15 @@ async function saveForm(){
 }
 
 /* ================= Detail ================= */
-function clearDetailMedia(){ detailURLs.forEach(u => u && URL.revokeObjectURL(u)); detailURLs = []; detailFiles = []; detailDocs = []; }
+function clearDetailMedia(){ detailLauf++; detailURLs.forEach(u => u && URL.revokeObjectURL(u)); detailURLs = []; detailFiles = []; detailDocs = []; }
 function pdfName(n){ n = String(n || 'dokument').replace(/[\\/:*?"<>|]+/g, '').trim() || 'dokument'; return /\.pdf$/i.test(n) ? n : n + '.pdf'; }
 async function openDetail(id){
   const b = belege.find(x => x.id === id);
   if (!b) return;
   cur = b;
   clearDetailMedia();
+  const lauf = detailLauf;
+  $('btnShare').disabled = true;
   const st = status(b), r = daysLeft(b), a = Math.abs(r);
   const unit = r < 0 ? (a === 1 ? 'Tag seit Ablauf der Garantie' : 'Tage seit Ablauf der Garantie')
              : r === 0 ? 'Garantie läuft heute ab'
@@ -1318,25 +1337,30 @@ async function openDetail(id){
       '<button type="button" class="btn-sm" data-doc="' + i + '">Öffnen</button></li>').join('') + '</ul>' : '');
   openSheet('sheetDetail');
   // PDF-Dateien vorab laden, damit «Öffnen» das Teilen-Menü direkt im Tipp-Handler aufrufen kann.
-  for (let i = 0; i < docs.length; i++){
+  const ladeDocs = async () => { for (let i = 0; i < docs.length; i++){
     try {
       const rec = await Fotos.get(docs[i].id);
-      if (!rec || cur !== b) continue;
+      if (lauf !== detailLauf) return;
+      if (!rec) continue;
       detailDocs[i] = new File([rec.data], pdfName(docs[i].name), {type:'application/pdf'});
     } catch(e){}
-  }
+  } };
   const imgs = $('dBody').querySelectorAll('.dp img');
-  for (let i = 0; i < fotos.length; i++){
+  const ladeFotos = async () => { for (let i = 0; i < fotos.length; i++){
     try {
       const rec = await Fotos.get(fotos[i]);
-      if (!rec || cur !== b) continue;
+      if (lauf !== detailLauf) return;
+      if (!rec) continue;
       const blob = new Blob([rec.data], {type: rec.type || 'image/jpeg'});
       const u = URL.createObjectURL(blob);
       detailURLs[i] = u;
       detailFiles.push(new File([blob], fileSafe(b.name) + '-' + (i + 1) + '.jpg', {type:'image/jpeg'}));
       if (imgs[i]) imgs[i].src = u;
     } catch(e){}
-  }
+  } };
+  await Promise.all([ladeFotos(), ladeDocs()]);
+  // «Teilen» erst freigeben, wenn alle Dateien geladen sind.
+  if (lauf === detailLauf) $('btnShare').disabled = false;
 }
 function closeDetail(){ closeSheet('sheetDetail'); clearDetailMedia(); cur = null; }
 function belegText(b){
@@ -1894,6 +1918,17 @@ function startNotice(prevOpen){
   meta.lastNotice = heute;
 }
 
+/* Beim Zurückkehren in die App: Hat ein neuer Tag begonnen, den Start-Hinweis nachholen.
+   Bei offenem Formular, Detail, Vollbild oder Dialog wartet er, bis das Sheet geschlossen ist. */
+function tagesCheck(){
+  const heute = isoD(today());
+  if (!bereit || document.hidden || meta.lastOpen === heute) return;
+  if (document.querySelector('.sheet:not([hidden]), #viewer:not([hidden]), #pdfView:not([hidden]), #busy:not([hidden]), #readyDlg:not([hidden])')) return;
+  startNotice(meta.lastOpen);
+  meta.lastOpen = heute;
+  saveMeta();
+}
+
 /* ================= Ereignisse ================= */
 function setView(v){ view = v; window.scrollTo(0, 0); render(); }
 function bind(){
@@ -1914,7 +1949,7 @@ function bind(){
   });
 
   // Formular
-  $('btnCancel').addEventListener('click', () => { discardForm(); closeSheet('sheetForm'); });
+  $('btnCancel').addEventListener('click', cancelForm);
   $('btnSave').addEventListener('click', saveForm);
   $('fPhotoInput').addEventListener('change', async e => {
     const files = [...e.target.files]; e.target.value = '';
@@ -2014,11 +2049,11 @@ function bind(){
 
   // Mehr
   $('setVorlauf').addEventListener('change', async e => {
-    let v = Math.round(Number(e.target.value)); if (!isFinite(v)) v = 30; v = Math.max(0, Math.min(365, v));
+    let v = e.target.value.trim() === '' ? 30 : Math.round(Number(e.target.value)); if (!isFinite(v)) v = 30; v = Math.max(0, Math.min(365, v));
     settings.vorlauf = v; e.target.value = v; await Storage.set('settings', settings); render(); toast('Vorlaufzeit: ' + v + ' Tage');
   });
   $('setBackupTage').addEventListener('change', async e => {
-    let v = Math.round(Number(e.target.value)); if (!isFinite(v)) v = 30; v = Math.max(7, Math.min(365, v));
+    let v = e.target.value.trim() === '' ? 30 : Math.round(Number(e.target.value)); if (!isFinite(v)) v = 30; v = Math.max(7, Math.min(365, v));
     settings.backupTage = v; e.target.value = v; await Storage.set('settings', settings); render();
   });
   $('btnPdf').addEventListener('click', exportPdf);
@@ -2037,7 +2072,7 @@ function bind(){
   document.addEventListener('focusout', () => setTimeout(fitSheets, 350));
   window.addEventListener('orientationchange', () => setTimeout(measure, 300));
   if (window.ResizeObserver){ const ro = new ResizeObserver(measure); ro.observe($('appHeader')); ro.observe($('appFooter')); }
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && bereit){ render(); tagesCheck(); } });
 }
 
 /* ================= Start ================= */
@@ -2061,6 +2096,7 @@ async function init(){
   startNotice(prevOpen);
   meta.lastOpen = isoD(today());
   saveMeta();
+  bereit = true;
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
 }

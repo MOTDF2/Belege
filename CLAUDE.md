@@ -5,7 +5,7 @@
 - **Zielgerät:** iPhone des Nutzers (iOS 27.2.1, Stand 12.2026), als Homescreen-App (PWA, `display: standalone`, Hochformat).
 - **Hosting:** GitHub Pages aus dem öffentlichen Repository `MOTDF2/Belege` (Branch `main`, Root): https://motdf2.github.io/Belege/
 - **Daten:** nur lokal auf dem Gerät (IndexedDB), offline nutzbar, kein Login, keine Cloud, kein Server.
-- **Aktuelle Version:** 1.4.0 (Service-Worker-Cache `belege-v7`).
+- **Aktuelle Version:** 1.4.1 (Service-Worker-Cache `belege-v8`).
 
 ## Sprache und Stil
 - Deutsch, Schweizer Schreibweise (ss statt ß), D-A-CH-Sprachgebrauch.
@@ -89,6 +89,7 @@ Es gibt keinen Build-Schritt und keine Tests im Repository. Einzige Bibliothek i
 ### settings
 - `vorlauf`: Tage, 0–365, Standard 30.
 - `backupTage`: Tage, 7–365, Standard 30.
+- Leeres Eingabefeld = Standard 30.
 - Beim Laden und beim Backup-Import über `normSettings()` auf diese Bereiche begrenzt.
 
 ### meta
@@ -100,7 +101,7 @@ Es gibt keinen Build-Schritt und keine Tests im Repository. Einzige Bibliothek i
 - `data`: lange Seite max. 1600 px, JPEG-Qualität 0,82.
 - `thumb`: lange Seite max. 240 px, JPEG-Qualität 0,72.
 - Transparente Bereiche werden weiss gefüllt.
-- **PDF-Dokumente** liegen im selben Store: `{ id, type: 'application/pdf', name, data: ArrayBuffer, thumb: null }`. Max. 25 MB pro Datei, Prüfung auf `%PDF-` im Dateikopf. Kein Vorschaubild (ohne Bibliothek nicht machbar); in der Liste steht «PDF» als Platzhalter, wenn ein Beleg Dokumente, aber keine Fotos hat.
+- **PDF-Dokumente** liegen im selben Store: `{ id, type: 'application/pdf', name, data: ArrayBuffer, thumb: null }`. Max. 25 MB pro Datei, Prüfung auf `%PDF-` im Dateikopf. Kein Vorschaubild (seit 1.4.0 mit pdf.js machbar, nicht umgesetzt); in der Liste steht «PDF» als Platzhalter, wenn ein Beleg Dokumente, aber keine Fotos hat.
 
 ### Backup-Datei (JSON)
 - **Struktur:** `{ app: 'belege', format: 1, version, exportiert (ISO), settings, listen, belege, fotos: [{ id, type, data (Base64), thumb (Base64 oder null), name? }] }`. PDF-Dokumente sind in `fotos` enthalten (`type: 'application/pdf'`, `thumb: null`, mit `name`).
@@ -163,6 +164,7 @@ Es gibt keinen Build-Schritt und keine Tests im Repository. Einzige Bibliothek i
   - Neue Fotos werden erst beim Sichern gespeichert.
   - Entfernte Fotos werden erst nach erfolgreichem Sichern gelöscht.
   - Beim Löschen eines Belegs werden seine Fotos mitgelöscht, nach einer Bestätigung.
+- **Abbrechen** fragt nach, wenn Eingaben geändert wurden (`formStand()`), sonst schliesst das Formular direkt.
 - Nach dem Bearbeiten öffnet sich wieder die Detailansicht, nach einem neuen Beleg die Liste.
 
 ### Händler- und Kategorienliste
@@ -188,6 +190,7 @@ Es gibt keinen Build-Schritt und keine Tests im Repository. Einzige Bibliothek i
 ### Hinweise (keine Push-Benachrichtigung)
 - **Start-Hinweis:** höchstens einmal pro Tag (`meta.lastNotice`).
   - Er listet Rückgabefristen, die in höchstens 7 Tagen enden, die Belege, die innerhalb ihres Vorlaufs ablaufen, und die seit dem letzten Öffnen abgelaufenen: `ende ≥ lastOpen` und `ende < heute`.
+  - Er erscheint beim Start und beim Zurückkehren in die App, wenn ein neuer Tag begonnen hat (`tagesCheck()`, Vergleich mit `meta.lastOpen`). Ist ein Formular, die Detailansicht oder ein Dialog offen, wartet er bis zum Schliessen des Sheets.
   - Beim allerersten Start gibt es keine «seit letztem Öffnen»-Liste.
 - **Banner in «Mit Garantie»:**
   - Rückgabefristen, die in höchstens 7 Tagen enden (mit Namen und Datum).
@@ -213,6 +216,8 @@ Es gibt keinen Build-Schritt und keine Tests im Repository. Einzige Bibliothek i
   - Bei `NotAllowedError` (Tipp-Geste abgelaufen) erscheint der Dialog «Datei bereit» mit einem zweiten Tipp.
 - **Einzelbeleg teilen:** Fotos als JPEG, PDF-Dokumente plus eine Datei `<Name>.txt` mit allen Feldern (`belegText()`).
   - Fallback 1: Fotos und PDF, nur Fotos oder nur die `.txt`-Datei, je nachdem, was `canShare` erlaubt.
+  - Fallback 2: Ohne Teilen-Funktion werden die Daten in die Zwischenablage kopiert.
+  - «Teilen» ist gesperrt, bis alle Dateien geladen sind. `detailLauf` bricht veraltete Ladevorgänge ab (sonst fehlende oder doppelte Dateien).
 - **PDF-Dokument ansehen** (ab 1.4.0, Detailansicht, «Öffnen»): Vollbild-Ansicht `#pdfView` in der App mit pdf.js (`openDoc()`).
   - pdf.js wird erst beim ersten Öffnen per `import()` geladen (`loadPdfjs()`), Worker `pdfjs/pdf.worker.min.js`, `isEvalSupported: false`.
   - Alle Seiten untereinander, Breite = Bildschirmbreite; Zoom über −/+ (100, 150, 200, 300 %), keine Fingerzoom-Geste (global gesperrt).
@@ -220,7 +225,6 @@ Es gibt keinen Build-Schritt und keine Tests im Repository. Einzige Bibliothek i
   - Passwortgeschützte oder defekte PDFs: Meldung in der Ansicht, «Teilen» bleibt möglich.
   - «Teilen» in der Ansicht (`shareDoc()`): Teilen-Menü mit der Datei, sonst neues Fenster bzw. Download. Die Dateien werden beim Öffnen der Detailansicht vorgeladen (`detailDocs`), damit `share()` direkt im Tipp-Handler läuft.
   - Ohne mitgelieferte Standardschriften/CMaps von pdf.js: Nicht eingebettete Schriften werden durch Systemschriften ersetzt; asiatische Schriften ohne Einbettung können fehlen.
-  - Fallback 2: Ohne Teilen-Funktion werden die Daten in die Zwischenablage kopiert.
 
 ## Technische Grundregeln
 - **Keine externen Abhängigkeiten über CDN:** keine Schriften, Bibliotheken oder Bilder von fremden Servern. Voraussetzung für den Offline-Betrieb.
@@ -235,7 +239,8 @@ Es gibt keinen Build-Schritt und keine Tests im Repository. Einzige Bibliothek i
   - Umsetzung über `freshFetch(url)`: Holen per URL, weil sich Navigations-Requests nicht mit Optionen kopieren lassen.
   - Umgeleitete Antworten werden in eine saubere `Response` kopiert, weil Safari sie sonst verweigert.
   - Icons und `pdfjs/` cache-first (ändern sich nur mit neuem `CACHE_NAME`); beide sind in `CORE` vorgeladen, damit die PDF-Ansicht offline funktioniert.
-  - `skipWaiting()` und `clients.claim()`.
+  - **Installation nur vollständig:** Fehlt eine Datei aus `CORE`, schlägt sie fehl und der alte Cache bleibt aktiv. Den Fehler nie abfangen (Fehler bis 1.4.0: App startete danach offline nicht mehr).
+  - `skipWaiting()` erst nach erfolgreichem Vorladen, danach `clients.claim()`.
 - **Schrift:** Systemschrift-Stack `'Aptos','Segoe UI',system-ui,-apple-system,sans-serif`.
 - **Farben:** CSS-Variablen in `:root`, Dunkelmodus über `prefers-color-scheme: dark`.
   - Statusfarben: `--ok` (gültig), `--soon` (läuft bald ab), `--exp` (abgelaufen).
@@ -274,4 +279,6 @@ Es gibt keinen Build-Schritt und keine Tests im Repository. Einzige Bibliothek i
   - «Teilen» eines PDF-Dokuments,
   - Datumsfeld «Rückgabe möglich bis» leer lassen bzw. leeren.
 - **In 1.4.0 neu, auf dem iPhone noch nicht geprüft:** PDF-Ansicht in der App (Laden von pdf.js als Modul und Worker in der Homescreen-App, Darstellung, Zoom, Speicherverhalten bei grossen PDFs, offline).
+- **In 1.4.1 behoben, auf dem iPhone noch nicht geprüft:** Hinweis bei neuem Tag ohne Neustart, Rückfrage beim Abbrechen, Teilen erst nach dem Laden, Update bei schlechtem Netz.
+- **Offen aus der Prüfung (22.12.2026):** lange Kassenbons werden mit max. 1600 px kaum lesbar, grosse Backups entstehen ganz im Arbeitsspeicher, PDF-Vorschaubild, Sortierung nach Rückgabefrist.
 - **Offen aus dem App-Vergleich (06.12.2026):** Foto drehen/zuschneiden, Standort/Raum mit Versicherungs-PDF. Abgelehnt bzw. nicht empfohlen: OCR, Erinnerung bei geschlossener App, Sync.
