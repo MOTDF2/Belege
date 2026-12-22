@@ -5,7 +5,7 @@
 - **Zielgerät:** iPhone des Nutzers (iOS 27.2.1, Stand 12.2026), als Homescreen-App (PWA, `display: standalone`, Hochformat).
 - **Hosting:** GitHub Pages aus dem öffentlichen Repository `MOTDF2/Belege` (Branch `main`, Root): https://motdf2.github.io/Belege/
 - **Daten:** nur lokal auf dem Gerät (IndexedDB), offline nutzbar, kein Login, keine Cloud, kein Server.
-- **Aktuelle Version:** 1.4.1 (Service-Worker-Cache `belege-v8`).
+- **Aktuelle Version:** 1.5.0 (Service-Worker-Cache `belege-v9`).
 
 ## Sprache und Stil
 - Deutsch, Schweizer Schreibweise (ss statt ß), D-A-CH-Sprachgebrauch.
@@ -98,8 +98,10 @@ Es gibt keinen Build-Schritt und keine Tests im Repository. Einzige Bibliothek i
 
 ### Foto (Store `fotos`)
 - `{ id, type: 'image/jpeg', data: ArrayBuffer, thumb: ArrayBuffer }`
-- `data`: lange Seite max. 1600 px, JPEG-Qualität 0,82.
-- `thumb`: lange Seite max. 240 px, JPEG-Qualität 0,72.
+- `data` (`FOTO_GR`): lange Seite max. 2400 px, JPEG-Qualität 0,82 (bis 1.4.1: 1600 px).
+- `thumb` (`THUMB_GR`): lange Seite max. 240 px, JPEG-Qualität 0,72.
+- **Lange, schmale Bilder (Kassenbons):** Die kurze Seite bleibt mindestens 1000 px (`thumb`: 160 px), solange die lange Seite 8000 px (`thumb`: 960 px) nicht überschreitet (`bildFaktor()`). Nie vergrössern.
+- Vor 1.5.0 erfasste Fotos bleiben, wie sie sind; das Original wird nicht gespeichert.
 - Transparente Bereiche werden weiss gefüllt.
 - **PDF-Dokumente** liegen im selben Store: `{ id, type: 'application/pdf', name, data: ArrayBuffer, thumb: null }`. Max. 25 MB pro Datei, Prüfung auf `%PDF-` im Dateikopf. Kein Vorschaubild (seit 1.4.0 mit pdf.js machbar, nicht umgesetzt); in der Liste steht «PDF» als Platzhalter, wenn ein Beleg Dokumente, aber keine Fotos hat.
 
@@ -280,5 +282,6 @@ Es gibt keinen Build-Schritt und keine Tests im Repository. Einzige Bibliothek i
   - Datumsfeld «Rückgabe möglich bis» leer lassen bzw. leeren.
 - **In 1.4.0 neu, auf dem iPhone noch nicht geprüft:** PDF-Ansicht in der App (Laden von pdf.js als Modul und Worker in der Homescreen-App, Darstellung, Zoom, Speicherverhalten bei grossen PDFs, offline).
 - **In 1.4.1 behoben, auf dem iPhone noch nicht geprüft:** Hinweis bei neuem Tag ohne Neustart, Rückfrage beim Abbrechen, Teilen erst nach dem Laden, Update bei schlechtem Netz.
-- **Offen aus der Prüfung (22.12.2026):** lange Kassenbons werden mit max. 1600 px kaum lesbar, grosse Backups entstehen ganz im Arbeitsspeicher, PDF-Vorschaubild, Sortierung nach Rückgabefrist.
+- **In 1.5.0 neu, auf dem iPhone noch nicht geprüft:** höhere Fotoauflösung (Lesbarkeit, Verarbeitungszeit, Dateigrösse).
+- **Offen aus der Prüfung (22.12.2026):** grosse Backups entstehen ganz im Arbeitsspeicher (seit 1.5.0 wichtiger, weil Fotos mehr Platz brauchen), lange Bons bleiben im Export-PDF klein (max. 85 × 120 mm), PDF-Vorschaubild, Sortierung nach Rückgabefrist.
 - **Offen aus dem App-Vergleich (06.12.2026):** Foto drehen/zuschneiden, Standort/Raum mit Versicherungs-PDF. Abgelehnt bzw. nicht empfohlen: OCR, Erinnerung bei geschlossener App, Sync.

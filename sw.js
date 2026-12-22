@@ -1,6 +1,6 @@
 /* Service Worker: index.html/manifest network-first mit cache: 'no-store', Icons und pdf.js cache-first.
    Bei JEDER Auslieferung CACHE_NAME hochzählen. */
-const CACHE_NAME = 'belege-v8';
+const CACHE_NAME = 'belege-v9';
 const CORE = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './pdfjs/pdf.min.js', './pdfjs/pdf.worker.min.js'];
 
 self.addEventListener('install', e => {

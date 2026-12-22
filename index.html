@@ -621,7 +621,7 @@ body.kbd #appFooter{display:none}
 
 <script>
 'use strict';
-const APP_VERSION = '1.4.1';
+const APP_VERSION = '1.5.0';
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const CHF = new Intl.NumberFormat('de-CH', {style:'currency', currency:'CHF'});
@@ -817,20 +817,28 @@ async function saveMeta(){ try { await Storage.set('meta', meta); } catch(e){} }
 function loadImg(src){
   return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Bild konnte nicht gelesen werden.')); i.src = src; });
 }
-function drawScaled(img, max, q){
+/* Zielgrössen in px. max: lange Seite normaler Bilder. Bei langen, schmalen Bildern (Kassenbons) bleibt die
+   kurze Seite mindestens minKurz breit, solange die lange Seite maxLang nicht überschreitet. Nie vergrössern. */
+const FOTO_GR = {max:2400, minKurz:1000, maxLang:8000, q:0.82};
+const THUMB_GR = {max:240, minKurz:160, maxLang:960, q:0.72};
+function bildFaktor(w, h, g){
+  const lang = Math.max(w, h), kurz = Math.min(w, h);
+  return Math.min(1, Math.max(g.max / lang, Math.min(g.minKurz / kurz, g.maxLang / lang)));
+}
+function drawScaled(img, g){
   const w0 = img.naturalWidth, h0 = img.naturalHeight;
-  const s = Math.min(1, max / Math.max(w0, h0));
+  const s = bildFaktor(w0, h0, g);
   const w = Math.max(1, Math.round(w0 * s)), h = Math.max(1, Math.round(h0 * s));
   const c = document.createElement('canvas'); c.width = w; c.height = h;
-  const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); x.drawImage(img, 0, 0, w, h);
-  return new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('Bild konnte nicht komprimiert werden.')), 'image/jpeg', q));
+  const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); x.drawImage(img, 0, 0, w, h);
+  return new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('Bild konnte nicht komprimiert werden.')), 'image/jpeg', g.q));
 }
 async function processImage(file){
   const url = URL.createObjectURL(file);
   try {
     const img = await loadImg(url);
-    const big = await drawScaled(img, 1600, 0.82);
-    const th = await drawScaled(img, 240, 0.72);
+    const big = await drawScaled(img, FOTO_GR);
+    const th = await drawScaled(img, THUMB_GR);
     return {big, th};
   } finally { URL.revokeObjectURL(url); }
 }
