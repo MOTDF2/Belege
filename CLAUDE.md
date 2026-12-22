@@ -5,7 +5,7 @@
 - **Zielgerät:** iPhone des Nutzers (iOS 27.2.1, Stand 12.2026), als Homescreen-App (PWA, `display: standalone`, Hochformat).
 - **Hosting:** GitHub Pages aus dem öffentlichen Repository `MOTDF2/Belege` (Branch `main`, Root): https://motdf2.github.io/Belege/
 - **Daten:** nur lokal auf dem Gerät (IndexedDB), offline nutzbar, kein Login, keine Cloud, kein Server.
-- **Aktuelle Version:** 1.5.0 (Service-Worker-Cache `belege-v9`).
+- **Aktuelle Version:** 1.5.1 (Service-Worker-Cache `belege-v10`).
 
 ## Sprache und Stil
 - Deutsch, Schweizer Schreibweise (ss statt ß), D-A-CH-Sprachgebrauch.
@@ -57,7 +57,7 @@ Es gibt keinen Build-Schritt und keine Tests im Repository. Einzige Bibliothek i
 ## Datenmodell
 - **Datenbank:** IndexedDB `belege-db`, Version `DB_VER = 1`.
 - **Object-Store `kv`:** Schlüssel-Wert-Speicher, Zugriff über `Storage.get` / `Storage.set`.
-- **Object-Store `fotos`:** `keyPath: 'id'`, Zugriff über `Fotos.get` / `put` / `del` / `all`.
+- **Object-Store `fotos`:** `keyPath: 'id'`, Zugriff über `Fotos.get` / `put` / `del` (bewusst kein Lesen aller Fotos auf einmal).
 - Eine Schemaänderung erfordert `DB_VER + 1` und eine Ergänzung in `onupgradeneeded`, ohne bestehende Stores zu löschen.
 
 ### Schlüssel im Store `kv`
@@ -67,6 +67,7 @@ Es gibt keinen Build-Schritt und keine Tests im Repository. Einzige Bibliothek i
 | `settings` | `{ vorlauf, backupTage }` |
 | `meta` | `{ lastBackup, lastOpen, lastNotice }` |
 | `listen` | `{ haendler: [String], kategorie: [String] }` |
+| `aufraeumen` | `true` während eines Imports, sonst `false` oder nicht vorhanden |
 
 ### Beleg
 | Feld | Typ / Einheit | Bemerkung |
@@ -109,7 +110,13 @@ Es gibt keinen Build-Schritt und keine Tests im Repository. Einzige Bibliothek i
 - **Struktur:** `{ app: 'belege', format: 1, version, exportiert (ISO), settings, listen, belege, fotos: [{ id, type, data (Base64), thumb (Base64 oder null), name? }] }`. PDF-Dokumente sind in `fotos` enthalten (`type: 'application/pdf'`, `thumb: null`, mit `name`).
 - **Gültig nur mit:** `app === 'belege'` und Arrays `belege` und `fotos`.
 - **Unvollständige Belege** (ohne `id`, `name`, `kauf` oder `ende` im Format `YYYY-MM-DD`) werden beim Import übersprungen; die Rückfrage nennt ihre Anzahl. Enthält das Backup Belege, aber keinen gültigen, bricht der Import ab.
-- **Import ersetzt alles:** Der Foto-Store wird geleert, belege, settings und listen werden überschrieben. Vorher fragt die App per Rückfrage nach.
+- **Erstellen (ab 1.5.1):** `backupBlob()` liest Foto für Foto und baut die Datei als Blob aus Teilstücken. Nur Fotos und PDFs, die zu einem Beleg gehören. `fotos` steht am Schluss, das Format ist unverändert.
+- **Lesen (ab 1.5.1):** `backupLesen()` geht die Datei in Stücken von 4 MB durch und merkt sich pro Foto nur die Position. Nie die ganze Datei mit `text()`/`JSON.parse` laden. Abgeschnittene Dateien werden vor der Rückfrage abgelehnt.
+- **Import ersetzt alles,** nach einer Rückfrage, in dieser Reihenfolge:
+  1. Markierung `aufraeumen` setzen, neue Fotos einzeln unter **neuen IDs** dazulegen.
+  2. belege, settings und listen in einer Transaktion umschalten.
+  3. `aufraeumen()` löscht Fotos ohne Beleg: bei Erfolg die alten, bei einem Fehler die neuen. Nach einem Absturz läuft es beim nächsten Start.
+  - Bei einem Fehler bleiben die bisherigen Daten unverändert. Während des Imports braucht es kurz Platz für beide Bestände.
 
 ### Abwärtskompatibilität (Pflicht)
 - Bestehende Daten und alle früheren Backups müssen weiter laden.
@@ -215,7 +222,7 @@ Es gibt keinen Build-Schritt und keine Tests im Repository. Einzige Bibliothek i
   - Dateiname: `belege-<auswahl>-<YYYY-MM-DD>.csv`.
 - **Backup:** `belege-backup-<YYYY-MM-DD>.json`.
 - **Datei ausgeben** (`deliver`): Teilen-Menü mit Datei, wenn `navigator.canShare({files})` es erlaubt, sonst Download.
-  - Bei `NotAllowedError` (Tipp-Geste abgelaufen) erscheint der Dialog «Datei bereit» mit einem zweiten Tipp.
+  - Bei `NotAllowedError` (Tipp-Geste abgelaufen) erscheint der Dialog «Datei bereit» mit einem zweiten Tipp. Scheitert auch dieser, wird die Datei heruntergeladen.
 - **Einzelbeleg teilen:** Fotos als JPEG, PDF-Dokumente plus eine Datei `<Name>.txt` mit allen Feldern (`belegText()`).
   - Fallback 1: Fotos und PDF, nur Fotos oder nur die `.txt`-Datei, je nachdem, was `canShare` erlaubt.
   - Fallback 2: Ohne Teilen-Funktion werden die Daten in die Zwischenablage kopiert.
@@ -283,5 +290,6 @@ Es gibt keinen Build-Schritt und keine Tests im Repository. Einzige Bibliothek i
 - **In 1.4.0 neu, auf dem iPhone noch nicht geprüft:** PDF-Ansicht in der App (Laden von pdf.js als Modul und Worker in der Homescreen-App, Darstellung, Zoom, Speicherverhalten bei grossen PDFs, offline).
 - **In 1.4.1 behoben, auf dem iPhone noch nicht geprüft:** Hinweis bei neuem Tag ohne Neustart, Rückfrage beim Abbrechen, Teilen erst nach dem Laden, Update bei schlechtem Netz.
 - **In 1.5.0 neu, auf dem iPhone noch nicht geprüft:** höhere Fotoauflösung (Lesbarkeit, Verarbeitungszeit, Dateigrösse).
-- **Offen aus der Prüfung (22.12.2026):** grosse Backups entstehen ganz im Arbeitsspeicher (seit 1.5.0 wichtiger, weil Fotos mehr Platz brauchen), lange Bons bleiben im Export-PDF klein (max. 85 × 120 mm), PDF-Vorschaubild, Sortierung nach Rückgabefrist.
+- **In 1.5.1 geändert, auf dem iPhone noch nicht geprüft:** grosses Backup erstellen, teilen und laden.
+- **Offen aus der Prüfung (22.12.2026):** lange Bons bleiben im Export-PDF klein (max. 85 × 120 mm), PDF-Vorschaubild, Sortierung nach Rückgabefrist.
 - **Offen aus dem App-Vergleich (06.12.2026):** Foto drehen/zuschneiden, Standort/Raum mit Versicherungs-PDF. Abgelehnt bzw. nicht empfohlen: OCR, Erinnerung bei geschlossener App, Sync.

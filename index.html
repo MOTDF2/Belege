@@ -621,7 +621,7 @@ body.kbd #appFooter{display:none}
 
 <script>
 'use strict';
-const APP_VERSION = '1.5.0';
+const APP_VERSION = '1.5.1';
 const $ = id => document.getElementById(id);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const CHF = new Intl.NumberFormat('de-CH', {style:'currency', currency:'CHF'});
@@ -663,8 +663,7 @@ const Storage = {
 const Fotos = {
   get: id => tx('fotos', 'readonly', s => s.get(id)),
   put: rec => tx('fotos', 'readwrite', s => s.put(rec)),
-  del: id => tx('fotos', 'readwrite', s => s.delete(id)),
-  all: () => tx('fotos', 'readonly', s => s.getAll())
+  del: id => tx('fotos', 'readwrite', s => s.delete(id))
 };
 
 /* ================= Zustand ================= */
@@ -1570,7 +1569,13 @@ async function deliver(blob, name, onDone){
     const r = await shareFile(file, onDone);
     if (r === 'ok' || r === 'abort') return;
     if (r === 'gesture'){
-      ready('Datei bereit', name, 'Teilen / Sichern', () => shareFile(file, onDone));
+      ready('Datei bereit', name, 'Teilen / Sichern', async () => {
+        const r2 = await shareFile(file, onDone);
+        if (r2 === 'ok' || r2 === 'abort') return;
+        toast('Teilen nicht möglich, die Datei wird heruntergeladen.');
+        download(blob, name);
+        if (onDone) onDone();
+      });
       return;
     }
   }
@@ -1853,27 +1858,100 @@ async function exportCsv(){
 }
 
 /* ================= Backup ================= */
+/* Das Backup entsteht Foto für Foto als Blob aus Teilstücken. So liegt nie alles gleichzeitig als Text im Speicher.
+   Das Ergebnis ist dasselbe JSON wie früher, «fotos» steht am Schluss. */
+function b64Teile(buf){
+  const n = 3 * 0x40000, out = [];          // durch 3 teilbar, damit sich die Base64-Stücke aneinanderreihen lassen
+  for (let i = 0; i < buf.byteLength; i += n) out.push(bufToB64(new Uint8Array(buf, i, Math.min(n, buf.byteLength - i))));
+  return out;
+}
+function mediaIds(liste){
+  return [...new Set(liste.flatMap(b => (b.fotos || []).concat((b.dokumente || []).map(d => d.id))))];
+}
+async function backupBlob(fortschritt){
+  const kopf = JSON.stringify({app:'belege', format:1, version:APP_VERSION, exportiert:new Date().toISOString(), settings, listen, belege});
+  const teile = [kopf.slice(0, -1) + ',"fotos":['], ids = mediaIds(belege);
+  let erstes = true;
+  for (let i = 0; i < ids.length; i++){
+    fortschritt(i + 1, ids.length);
+    const f = await Fotos.get(ids[i]);
+    if (!f) continue;
+    const meta = JSON.stringify(Object.assign({id:f.id, type:f.type}, f.name ? {name:f.name} : {}));
+    teile.push(new Blob([erstes ? '' : ',', meta.slice(0, -1), ',"data":"', ...b64Teile(f.data), '","thumb":', f.thumb ? '"' + bufToB64(f.thumb) + '"' : 'null', '}']));
+    erstes = false;
+  }
+  teile.push(']}');
+  return new Blob(teile, {type:'application/json'});
+}
 async function exportBackup(){
   busy(true, 'Backup wird erstellt …');
   let blob;
-  try {
-    const fotos = await Fotos.all();
-    const out = {
-      app:'belege', format:1, version:APP_VERSION, exportiert:new Date().toISOString(),
-      settings, listen, belege,
-      fotos: fotos.map(f => Object.assign({id:f.id, type:f.type, data:bufToB64(f.data), thumb:f.thumb ? bufToB64(f.thumb) : null}, f.name ? {name:f.name} : {}))
-    };
-    blob = new Blob([JSON.stringify(out)], {type:'application/json'});
-  } catch(e){ busy(false); toast('Backup fehlgeschlagen: ' + e.message); return; }
+  try { blob = await backupBlob((i, n) => busy(true, 'Backup wird erstellt … ' + i + ' von ' + n)); }
+  catch(e){ busy(false); toast('Backup fehlgeschlagen: ' + e.message); return; }
   busy(false);
   await deliver(blob, 'belege-backup-' + isoD(today()) + '.json', () => {
     meta.lastBackup = isoD(today()); saveMeta(); render();
   });
 }
+/* Backup-Datei stückweise durchgehen, ohne sie ganz zu laden. Liefert alle Angaben ausser den Fotos (kopf)
+   und zu jedem Foto nur die Position in der Datei. Eine abgeschnittene Datei ergibt einen Fehler. */
+async function backupLesen(file){
+  const STUECK = 4 * 1048576, fotos = [];
+  let tiefe = 0, inText = false, esc1 = false, text = '', key = '', inFotos = false, von = -1, bis = -1, start = 0;
+  for (let p = 0; p < file.size; p += STUECK){
+    const u = new Uint8Array(await blobToBuf(file.slice(p, p + STUECK)));
+    let i = 0, bs = -1;                      // bs: nächster Backslash, nur bei Bedarf gesucht
+    while (i < u.length){
+      const c = u[i];
+      if (inText){
+        if (esc1){ esc1 = false; i++; continue; }
+        if (tiefe > 1){                      // lange Texte (Base64) überspringen
+          if (bs < i){ bs = u.indexOf(92, i); if (bs < 0) bs = u.length; }
+          let q = u.indexOf(34, i); if (q < 0) q = u.length;
+          if (bs < q){ esc1 = true; i = bs + 1; continue; }
+          if (q < u.length) inText = false;
+          i = q + 1; continue;
+        }
+        if (c === 92) esc1 = true;
+        else if (c === 34) inText = false;
+        else if (text.length < 20) text += String.fromCharCode(c);
+        i++; continue;
+      }
+      if (c === 34){ inText = true; text = ''; if (inFotos && tiefe === 2) throw new Error('Datei beschädigt'); }
+      else if (c === 58){ if (tiefe === 1) key = text; }
+      else if (c === 44){ if (tiefe === 1) key = ''; }
+      else if (c === 123 || c === 91){
+        if (tiefe === 1 && c === 91 && key === 'fotos'){ inFotos = true; von = p + i; fotos.length = 0; }
+        else if (inFotos && tiefe === 2) start = p + i;
+        tiefe++;
+      }
+      else if (c === 125 || c === 93){
+        tiefe--;
+        if (inFotos && tiefe === 2) fotos.push([start, p + i + 1]);
+        else if (inFotos && tiefe === 1){ inFotos = false; bis = p + i + 1; }
+      }
+      i++;
+    }
+  }
+  if (tiefe !== 0 || inText) throw new Error('Datei unvollständig');
+  const txt = von < 0 ? await file.text() : await file.slice(0, von).text() + '[]' + await file.slice(bis).text();
+  return {kopf: JSON.parse(txt), fotos};
+}
+/* Nach einem Import (auch einem abgebrochenen): Fotos löschen, die zu keinem Beleg gehören.
+   Läuft nur, wenn der Import die Markierung «aufraeumen» gesetzt hat. */
+async function aufraeumen(){
+  if (!await Storage.get('aufraeumen')) return;
+  const benutzt = new Set(mediaIds(belege));
+  const weg = (await tx('fotos', 'readonly', s => s.getAllKeys())).filter(id => !benutzt.has(id));
+  await tx('fotos', 'readwrite', s => { weg.forEach(id => s.delete(id)); });
+  await Storage.set('aufraeumen', false);
+}
 async function importBackup(file){
-  let data;
-  try { data = JSON.parse(await file.text()); }
-  catch(e){ toast('Datei ist kein gültiges Backup.'); return; }
+  let data, stellen;
+  busy(true, 'Backup wird geprüft …');
+  try { const r = await backupLesen(file); data = r.kopf; stellen = r.fotos; }
+  catch(e){ busy(false); toast('Datei ist kein gültiges Backup oder unvollständig.'); return; }
+  busy(false);
   if (!data || data.app !== 'belege' || !Array.isArray(data.belege) || !Array.isArray(data.fotos)){
     toast('Datei ist kein Backup dieser App.'); return;
   }
@@ -1887,25 +1965,46 @@ async function importBackup(file){
     (ungueltig ? '\n\n' + (ungueltig === 1 ? '1 Eintrag ist' : ungueltig + ' Einträge sind') + ' unvollständig (Bezeichnung, Kaufdatum oder Garantieende fehlt) und ' + (ungueltig === 1 ? 'wird' : 'werden') + ' übersprungen.' : '') +
     '\n\nDie aktuellen Daten (' + belege.length + ' Belege) werden vollständig ersetzt.')) return;
   busy(true, 'Backup wird geladen …');
+  const alt = {belege, settings, listen};
+  let fertig = false;
   try {
-    const recs = data.fotos.map(f => Object.assign({id:f.id, type:f.type || 'image/jpeg', data:b64ToBuf(f.data), thumb:f.thumb ? b64ToBuf(f.thumb) : null}, f.name ? {name:f.name} : {}));
-    await tx('fotos', 'readwrite', s => { s.clear(); recs.forEach(r => s.put(r)); });
+    // 1. Neue Fotos unter neuen IDs dazulegen. Die bisherigen Daten bleiben bis zum Umschalten unberührt.
+    await Storage.set('aufraeumen', true);
+    const ids = new Map();
+    for (let i = 0; i < stellen.length; i++){
+      busy(true, 'Backup wird geladen … ' + (i + 1) + ' von ' + stellen.length);
+      const id = uid(), txt = await file.slice(stellen[i][0], stellen[i][1]).text();
+      let f, rec;
+      try {
+        f = JSON.parse(txt);
+        rec = Object.assign({id, type:f.type || 'image/jpeg', data:b64ToBuf(f.data), thumb:f.thumb ? b64ToBuf(f.thumb) : null}, f.name ? {name:f.name} : {});
+      } catch(e){ throw new Error('Foto oder PDF Nr. ' + (i + 1) + ' in der Datei ist beschädigt.'); }
+      await Fotos.put(rec);
+      ids.set(f.id, id);
+    }
+    const neueId = id => ids.get(id) || id;
     const neu = gueltig.map(normBeleg);
-    await Storage.set('belege', neu);
+    neu.forEach(b => { b.fotos = b.fotos.map(neueId); b.dokumente = b.dokumente.map(d => Object.assign({}, d, {id:neueId(d.id)})); });
+    // 2. Umschalten: Belege, Einstellungen und Listen in einer Transaktion, also ganz oder gar nicht.
     belege = neu;
-    if (data.settings && typeof data.settings === 'object') settings = normSettings(Object.assign(settings, data.settings));
+    settings = normSettings(Object.assign({}, settings, data.settings && typeof data.settings === 'object' ? data.settings : {}));
     listen = data.listen && Array.isArray(data.listen.haendler) && Array.isArray(data.listen.kategorie)
       ? {haendler:data.listen.haendler.slice(), kategorie:data.listen.kategorie.slice()}
       : {haendler:distinct('haendler'), kategorie:KAT_VORSCHLAEGE.concat(distinct('kategorie'))};
     normListen();
-    await saveListen();
+    await tx('kv', 'readwrite', s => { s.put(belege, 'belege'); s.put(settings, 'settings'); s.put(listen, 'listen'); });
+    fertig = true;
     editing = null;
-    await Storage.set('settings', settings);
     thumbURL.forEach(u => URL.revokeObjectURL(u)); thumbURL.clear();
     render();
-    toast(neu.length + ' Belege geladen');
-  } catch(e){ toast('Laden fehlgeschlagen: ' + e.message); }
-  finally { busy(false); }
+    toast(neu.length === 1 ? '1 Beleg geladen' : neu.length + ' Belege geladen');
+  } catch(e){
+    if (!fertig) ({belege, settings, listen} = alt);
+    toast((e && e.name === 'QuotaExceededError' ? 'Zu wenig Speicherplatz.' : 'Laden fehlgeschlagen: ' + (e && e.message ? e.message : e)) + (fertig ? '' : ' Deine bisherigen Daten sind unverändert.'));
+  }
+  // 3. Nicht mehr benötigte Fotos entfernen (bei Erfolg die alten, bei einem Fehler die neuen).
+  try { await aufraeumen(); } catch(e){}
+  busy(false);
 }
 
 /* ================= Hinweis beim Start ================= */
@@ -2099,6 +2198,7 @@ async function init(){
     document.querySelector('#viewList .wrap').innerHTML = '<div class="banner"><p>Der lokale Speicher ist nicht verfügbar (' + esc(e && e.message ? e.message : e) + '). Privater Modus? Die App kann so keine Daten sichern.</p></div>';
     return;
   }
+  try { await aufraeumen(); } catch(e){}
   const prevOpen = meta.lastOpen;
   render();
   startNotice(prevOpen);
